@@ -66,7 +66,7 @@ Do this once, signed in as the Google account that owns the YouTube channel (or 
 1. **Create a project and enable the API.** In <https://console.cloud.google.com/>, create (or pick) a project. Then go to **APIs & Services → Library**, search **YouTube Data API v3**, and click **Enable**.
 
 2. **Check the upload quota.** Look at **APIs & Services → YouTube Data API v3 → Quotas & System Limits**, and the current [quota cost table](https://developers.google.com/youtube/v3/determine_quota_cost).
-   - As of Dec 21, 2026, Google's quota page says `videos.insert` has **its own quota bucket with a default limit of 100 uploads per day** (cost 1 per call), separate from the 10,000 units/day for other endpoints. Daily quotas reset at midnight Pacific time. That covers Madi's 45–55 uploads a week.
+   - As of Dec 21, 2026, Google's quota page says `videos.insert` has **its own quota bucket with a default limit of 100 uploads per day** (cost 1 per call), separate from the 10,000 units/day for other endpoints. Daily quotas reset at midnight Pacific time. That covers 45–55 uploads a week.
    - Older guides mention 1,600 units per upload (about 6 a day). If your project's Quotas page shows a lower limit than 100/day, trust the Quotas page and request more through the "YouTube API Services – Audit and Quota Extension Form". If you hit the limit, affected rows show `403 quotaExceeded`; click **Retry** after midnight Pacific.
    - **Private-video lock:** the `videos.insert` reference page says videos uploaded from unverified API projects are **not** restricted to private viewing (Google confirmed this policy change in Oct 2026). An older note in the revision history still says the opposite. As a safety net, if YouTube reports a privacy setting different from what you asked for, the row shows a yellow warning.
 
@@ -105,7 +105,7 @@ Then turn Demo mode off and click **Sign in with Google**. Allow pop-ups for the
 **NOT verified yet:**
 - **Live Google OAuth sign-in** with a real Client ID and Dr. Fogg's Google account.
 - **Live YouTube upload** to Dr. Fogg's channel: the real server's responses, CORS exposure of the `Range` header on `308`, the actual quota numbers, and whether the API project needs the audit to get unlisted videos.
-- Copy-to-clipboard in Madi's actual browser.
+- Copy-to-clipboard in the office PC browser.
 - Drag-and-drop and reading 50+ files directly off the USB drive on the office PC.
 - How the clinic network handles long uploads, and how the office mail client handles long `mailto:` links.
 - Whether office IT allows `accounts.google.com` and `www.googleapis.com`.
