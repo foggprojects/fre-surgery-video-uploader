@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>FRE Surgery Video Uploader</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>FRE Surgery Video Uploader</h1>
+    <div class="topbar-right">
+      <label class="toggle"><input type="checkbox" id="demo-toggle"> Demo mode</label>
+      <span id="auth-status" class="muted">Not signed in</span>
+      <button type="button" id="sign-in">Sign in with Google</button>
+    </div>
+  </header>
+
+  <div id="demo-banner" class="banner banner-demo" hidden>
+    <strong>DEMO MODE — no real YouTube upload</strong>
+    <button type="button" id="add-demo">Add sample demo videos</button>
+  </div>
+
+  <div id="auth-banner" class="banner banner-auth" hidden>
+    <strong>Google sign-in expired. Uploads are paused and will continue from where they stopped.</strong>
+    <button type="button" id="reauth">Sign in again</button>
+  </div>
+
+  <p id="message" class="message" role="status" aria-live="polite"></p>
+
+  <main>
+    <details id="settings-panel" class="card">
+      <summary>Settings</summary>
+      <form id="settings-form" class="settings">
+        <label>Google OAuth Client ID
+          <input name="clientId" type="text" autocomplete="off" spellcheck="false" placeholder="1234567890-abc.apps.googleusercontent.com">
+        </label>
+        <label>Survey URL
+          <input name="surveyUrl" type="url" placeholder="https://example.com/surgery-survey">
+        </label>
+        <label>Email subject
+          <input name="emailSubject" type="text">
+        </label>
+        <label>Email body <span class="muted">({{VIDEO_URL}} and {{SURVEY_URL}} are filled in)</span>
+          <textarea name="emailBody" rows="9"></textarea>
+        </label>
+        <label>Text message (SMS) <span class="muted">({{VIDEO_URL}} and {{SURVEY_URL}} are filled in)</span>
+          <textarea name="smsTemplate" rows="3"></textarea>
+        </label>
+        <label>Default video description <span class="muted">(optional)</span>
+          <textarea name="defaultDescription" rows="2"></textarea>
+        </label>
+        <label>Privacy
+          <select name="privacyStatus">
+            <option value="unlisted">Unlisted (anyone with the link)</option>
+            <option value="private">Private (only invited Google accounts)</option>
+          </select>
+        </label>
+        <p class="muted">Patients can only open Unlisted links. Private videos need to be shared with each viewer's Google account.</p>
+        <div class="row">
+          <button type="submit">Save settings</button>
+          <button type="button" id="reset-settings" class="secondary">Restore defaults</button>
+        </div>
+      </form>
+    </details>
+
+    <section class="card">
+      <div id="drop-zone" class="drop-zone">
+        <p><strong>Drag the MP4 files from the USB drive here</strong></p>
+        <p>or</p>
+        <label class="button">Choose video files
+          <input id="file-input" type="file" multiple accept="video/mp4,.mp4,video/*" class="visually-hidden">
+        </label>
+      </div>
+
+      <div class="controls">
+        <button type="button" id="start">Start upload</button>
+        <button type="button" id="pause" class="secondary">Pause</button>
+        <button type="button" id="clear-done" class="secondary">Clear completed</button>
+        <button type="button" id="clear-all" class="secondary">Clear all</button>
+        <button type="button" id="download-csv" class="secondary">Download CSV</button>
+      </div>
+
+      <div class="overall">
+        <span id="overall-text">Uploaded 0 / 0</span>
+        <progress id="overall-bar" max="1" value="0"></progress>
+      </div>
+      <p id="survey-warning" class="warning" hidden>Survey URL is not set yet — add it in Settings so it appears in emails and texts.</p>
+
+      <table class="videos">
+        <thead>
+          <tr>
+            <th scope="col">Video # (Title)</th>
+            <th scope="col">Status / Progress</th>
+            <th scope="col">YouTube Link</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="muted center">No videos yet.</p>
+    </section>
+  </main>
+</body>
+</html>
