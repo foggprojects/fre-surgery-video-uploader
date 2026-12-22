@@ -1,10 +1,19 @@
 // DOM wiring. Uses createElement/textContent only (no HTML string injection).
-// Nothing patient-identifying is ever entered, stored or logged.
+// Patient email addresses typed per row stay in memory only: never stored, logged or sent anywhere
+// except into the Gmail compose link the user opens.
 import { isVideoFile, sanitizeTitle, titleFromFilename } from './filename.js';
 import { itemsToCsvRows, toCsv } from './csv.js';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, sanitizeSettings } from './settings.js';
 import { patientMessages, youtubeUrl } from './templates.js';
-import { UploadQueue } from './uploader.js';
+import { canChangeVisibility, UploadQueue } from './uploader.js';
+import { sanitizeVideoVisibility } from './settings.js';
+import {
+  DEFAULT_GMAIL_TEMPLATE,
+  gmailComposeUrl,
+  gmailMessage,
+  loadGmailTemplate,
+  saveGmailTemplate,
+} from './gmail.js';
 import { createDemoFiles, createMockYouTubeFetch } from './mock-fetch.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
@@ -12,6 +21,7 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let settings = loadSettings(window.localStorage);
+let gmailTemplate = loadGmailTemplate(window.localStorage);
 
 // ---- Google sign-in (token kept in memory only) ----
 let accessToken = null;
@@ -90,10 +100,8 @@ const queue = new UploadQueue({
 function addFiles(fileList) {
   const files = Array.from(fileList);
   const videos = files.filter(isVideoFile);
-  const { added, duplicates } = queue.add(videos, {
-    description: settings.defaultDescription,
-    privacyStatus: settings.privacyStatus,
-  });
+  // New videos always start Unlisted; Public is chosen per row on purpose.
+  const { added, duplicates } = queue.add(videos, { description: settings.defaultDescription });
   const parts = [`Added ${added} video${added === 1 ? '' : 's'}.`];
   if (duplicates) parts.push(`Skipped ${duplicates} already in the list.`);
   if (files.length - videos.length) parts.push(`Skipped ${files.length - videos.length} non-video file(s).`);
@@ -192,6 +200,7 @@ function buildRow(item) {
       value: item.title,
       maxLength: 100,
       'aria-label': `Title for ${item.filename}`,
+      'data-focus-key': 'title',
       onchange: (e) => {
         item.title = sanitizeTitle(e.target.value) || titleFromFilename(item.filename);
         e.target.value = item.title;
@@ -210,12 +219,81 @@ function buildRow(item) {
   if (item.note) statusCell.append(el('span', { class: 'note', text: item.note }));
   if (item.privacyWarning) statusCell.append(el('span', { class: 'warning note', text: item.privacyWarning }));
 
+  // Visibility (per video; locked once the upload session has started)
+  const visibility = sanitizeVideoVisibility(item.privacyStatus);
+  const visCell = el('td', { class: 'visibility' });
+  if (canChangeVisibility(item)) {
+    const select = el('select', {
+      class: visibility === 'public' ? 'vis-select vis-public' : 'vis-select',
+      'aria-label': `Visibility for ${item.title}`,
+      onchange: (e) => {
+        if (!canChangeVisibility(item)) return;
+        item.privacyStatus = sanitizeVideoVisibility(e.target.value);
+        render();
+      },
+    });
+    for (const [value, label] of [['unlisted', 'Unlisted'], ['public', 'Public']]) {
+      select.append(el('option', { value, text: label, selected: value === visibility }));
+    }
+    visCell.append(select);
+    if (visibility === 'public') visCell.append(el('span', { class: 'vis-note', text: 'Anyone can find this video' }));
+  } else {
+    visCell.append(el('span', {
+      class: visibility === 'public' ? 'vis-badge vis-public' : 'vis-badge',
+      text: visibility === 'public' ? 'PUBLIC' : 'Unlisted',
+    }));
+  }
+
   // Link
   const linkCell = el('td');
   if (item.videoId) {
     const url = youtubeUrl(item.videoId);
     linkCell.append(el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', text: url }));
   }
+
+  // Patient email (memory only) + Open in Gmail
+  const emailCell = el('td', { class: 'email-cell' });
+  const emailRow = el('div', { class: 'email-row' });
+  emailRow.append(el('input', {
+    type: 'text', // not type=email: keeps the caret position when a row re-renders
+    inputMode: 'email',
+    class: 'email-input',
+    value: item.patientEmail || '',
+    placeholder: 'Patient email (optional)',
+    autocomplete: 'off',
+    spellcheck: false,
+    'data-focus-key': 'email',
+    'aria-label': `Patient email for ${item.title}`,
+    // Stored on the item in memory only; never written to localStorage.
+    oninput: (e) => { item.patientEmail = e.target.value; },
+  }));
+  if (item.videoId) {
+    const link = youtubeUrl(item.videoId);
+    const gmail = el('a', {
+      class: 'button small gmail-btn',
+      href: '#',
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      text: 'Open in Gmail',
+    });
+    const refreshHref = () => {
+      const msg = gmailMessage(gmailTemplate, link);
+      gmail.href = gmailComposeUrl(item.patientEmail, msg.subject, msg.body);
+    };
+    refreshHref();
+    gmail.addEventListener('click', () => {
+      refreshHref(); // pick up the latest typed email and saved template
+      openingGmail = true;
+      setTimeout(() => { openingGmail = false; }, 1500);
+      item.gmailOpened = true;
+      scheduleRender();
+    });
+    emailRow.append(gmail);
+  } else {
+    emailRow.append(el('button', { type: 'button', class: 'small', text: 'Open in Gmail', disabled: true, title: 'Available when the upload finishes' }));
+  }
+  emailCell.append(emailRow);
+  if (item.gmailOpened) emailCell.append(el('span', { class: 'opened-badge', text: 'Gmail opened' }));
 
   // Actions
   const actions = el('div', { class: 'actions' });
@@ -238,12 +316,39 @@ function buildRow(item) {
     actions.append(el('button', { type: 'button', class: 'secondary small', text: 'Remove', onclick: () => queue.remove(item.id) }));
   }
 
-  tr.append(titleCell, statusCell, linkCell, el('td', {}, [actions]));
+  tr.append(titleCell, visCell, statusCell, linkCell, emailCell, el('td', {}, [actions]));
   return tr;
 }
 
 function rowSignature(item) {
-  return [item.status, percent(item), item.note, item.privacyWarning, item.error, item.videoId, item.sent, item.sessionUrl ? 1 : 0].join('|');
+  // patientEmail is deliberately not part of the signature: typing must not rebuild the row.
+  return [item.status, percent(item), item.note, item.privacyWarning, item.error, item.videoId, item.sent,
+    item.sessionUrl ? 1 : 0, item.privacyStatus, item.gmailOpened ? 1 : 0, item.title].join('|');
+}
+
+/** Remember which field in a row has keyboard focus so a rebuild can restore it. */
+function captureFocus(tr) {
+  const active = document.activeElement;
+  if (!active || !tr.contains(active) || !active.dataset || !active.dataset.focusKey) return null;
+  let start = null;
+  let end = null;
+  try {
+    start = active.selectionStart;
+    end = active.selectionEnd;
+  } catch {
+    /* some input types have no selection */
+  }
+  return { key: active.dataset.focusKey, start, end };
+}
+
+function restoreFocus(tr, focus) {
+  if (!focus) return;
+  const next = tr.querySelector(`[data-focus-key="${focus.key}"]`);
+  if (!next || next.disabled) return;
+  next.focus({ preventScroll: true });
+  if (focus.start != null && typeof next.setSelectionRange === 'function') {
+    try { next.setSelectionRange(focus.start, focus.end); } catch { /* ignore */ }
+  }
 }
 
 function render() {
@@ -261,7 +366,11 @@ function render() {
     const sig = rowSignature(item);
     if (!row || row.sig !== sig) {
       const tr = buildRow(item);
-      if (row) row.tr.replaceWith(tr);
+      if (row) {
+        const focus = captureFocus(row.tr);
+        row.tr.replaceWith(tr);
+        restoreFocus(tr, focus);
+      }
       row = { tr, sig };
       rows.set(item.id, row);
     }
@@ -344,6 +453,44 @@ $('reset-settings').addEventListener('click', () => {
   fillForm(settings);
 });
 
+// ---- Gmail email template ----
+const gmailForm = $('gmail-template-form');
+
+function fillGmailForm(template) {
+  gmailForm.elements.subject.value = template.subject;
+  gmailForm.elements.body.value = template.body;
+  updateGmailWarning(template.body);
+}
+
+function updateGmailWarning(body) {
+  $('gmail-template-warning').hidden = /\{\{\s*(LINK|VIDEO_URL)\s*\}\}/.test(body);
+}
+
+gmailForm.elements.body.addEventListener('input', (e) => updateGmailWarning(e.target.value));
+
+gmailForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  gmailTemplate = { subject: gmailForm.elements.subject.value, body: gmailForm.elements.body.value };
+  const saved = saveGmailTemplate(window.localStorage, gmailTemplate);
+  gmailTemplate = loadGmailTemplate(window.localStorage);
+  fillGmailForm(gmailTemplate);
+  rows.forEach((row) => { row.sig = ''; });
+  render();
+  showMessage(saved ? 'Email template saved.' : 'Email template applied, but this browser would not save it (storage blocked).');
+});
+
+$('reset-gmail-template').addEventListener('click', () => {
+  if (!confirm('Restore the default email template?')) return;
+  gmailTemplate = { ...DEFAULT_GMAIL_TEMPLATE };
+  const saved = saveGmailTemplate(window.localStorage, gmailTemplate);
+  fillGmailForm(gmailTemplate);
+  rows.forEach((row) => { row.sig = ''; });
+  render();
+  showMessage(saved ? 'Default email template restored.' : 'Default email template restored (not saved: storage blocked).');
+});
+
+fillGmailForm(gmailTemplate);
+
 // ---- Controls ----
 $('demo-toggle').addEventListener('change', (e) => {
   applySettings({ ...settings, demoMode: e.target.checked });
@@ -390,8 +537,9 @@ window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
 let openingMailto = false; // some browsers fire beforeunload for mailto: links
+let openingGmail = false; // same for opening a Gmail compose tab
 window.addEventListener('beforeunload', (e) => {
-  if (openingMailto) return;
+  if (openingMailto || openingGmail) return;
   if (queue.loop || queue.items.some((i) => i.status === 'done' && !i.sent)) {
     e.preventDefault();
     e.returnValue = '';

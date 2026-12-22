@@ -2,7 +2,12 @@
 import { DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT, DEFAULT_SMS_TEMPLATE } from './templates.js';
 
 export const STORAGE_KEY = 'fre-uploader-settings-v1';
-export const PRIVACY_OPTIONS = ['unlisted', 'private']; // never public
+export const PRIVACY_OPTIONS = ['unlisted', 'private']; // global default: never public
+
+// Per-video visibility. Every new video starts Unlisted; Public is only ever
+// chosen on purpose, one video at a time (e.g. when the patient signed a release).
+export const VIDEO_VISIBILITY_OPTIONS = ['unlisted', 'public'];
+export const DEFAULT_VIDEO_VISIBILITY = 'unlisted';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   clientId: '',
@@ -17,6 +22,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 export function sanitizePrivacy(value) {
   return PRIVACY_OPTIONS.includes(value) ? value : 'unlisted';
+}
+
+/** Per-video visibility: only "public" chosen explicitly becomes public. */
+export function sanitizeVideoVisibility(value) {
+  return VIDEO_VISIBILITY_OPTIONS.includes(value) ? value : DEFAULT_VIDEO_VISIBILITY;
 }
 
 /** Keep only known keys with the right types. */

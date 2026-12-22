@@ -3,7 +3,7 @@
 // unchanged in the browser, in Demo Mode (mock fetch) and under `node --test`.
 import { CHUNK_SIZE, chunkEnd, contentRange, parseRangeHeader, probeContentRange } from './chunks.js';
 import { titleFromFilename } from './filename.js';
-import { sanitizePrivacy } from './settings.js';
+import { sanitizeVideoVisibility } from './settings.js';
 
 export const UPLOAD_ENDPOINT =
   'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status';
@@ -18,7 +18,7 @@ export function isRetryableStatus(status) {
 export function buildMetadata(item) {
   return {
     snippet: { title: item.title, description: item.description || '' },
-    status: { privacyStatus: sanitizePrivacy(item.privacyStatus) },
+    status: { privacyStatus: sanitizeVideoVisibility(item.privacyStatus) },
   };
 }
 
@@ -178,8 +178,8 @@ export async function uploadFile(item, deps) {
       // Google can force uploads from unaudited API projects to private.
       const actual = data.status && data.status.privacyStatus;
       item.privacyWarning =
-        actual && actual !== sanitizePrivacy(item.privacyStatus)
-          ? `YouTube set this video to "${actual}" instead of "${sanitizePrivacy(item.privacyStatus)}". Patients may not be able to open the link — see README (API project audit).`
+        actual && actual !== sanitizeVideoVisibility(item.privacyStatus)
+          ? `YouTube set this video to "${actual}" instead of "${sanitizeVideoVisibility(item.privacyStatus)}". Patients may not be able to open the link — see README (API project audit).`
           : '';
       onProgress(item);
       return { type: 'done', videoId: data.id };
@@ -223,6 +223,14 @@ export async function uploadFile(item, deps) {
   }
 }
 
+/**
+ * Visibility can only change before the upload session is created, because the
+ * privacy is sent in the videos.insert metadata when the session starts.
+ */
+export function canChangeVisibility(item) {
+  return item.status === 'queued' && !item.sessionUrl;
+}
+
 const NEXT_STATUSES = new Set(['paused', 'needs-auth', 'queued']);
 
 /**
@@ -263,7 +271,11 @@ export class UploadQueue {
         type: file.type || 'video/mp4',
         title: titleFromFilename(file.name),
         description: defaults.description || '',
-        privacyStatus: sanitizePrivacy(defaults.privacyStatus),
+        // Per-video visibility always starts Unlisted, whatever the global setting says.
+        privacyStatus: 'unlisted',
+        // Typed by the user per row, kept in memory only (never written to storage).
+        patientEmail: '',
+        gmailOpened: false,
         demo: false,
         status: 'queued',
         bytesSent: 0,

@@ -75,3 +75,19 @@ table.videos { width: 100%; border-collapse: collapse; margin-top: 8px; }
 .status-failed { color: var(--bad); }
 .note { display: block; font-size: 0.85rem; color: var(--muted); }
 tr.sent td { background: #eef7ef; }
+
+.table-wrap { overflow-x: auto; }
+.videos td.status { min-width: 150px; }
+
+/* Per-video visibility */
+.vis-select { width: auto; min-width: 110px; font-weight: 600; }
+.vis-select.vis-public { background: #fde8c8; border: 2px solid #d97706; color: #7c2d12; font-weight: 700; }
+.vis-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; background: #eef0f3; color: var(--muted); }
+.vis-badge.vis-public { background: #f59e0b; color: #3d2e00; font-weight: 800; letter-spacing: 0.03em; }
+.vis-note { display: block; margin-top: 4px; font-size: 0.8rem; font-weight: 600; color: #9a3412; }
+
+/* Patient email + Gmail */
+.email-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.videos .email-input { width: 190px; }
+.opened-badge { display: inline-block; margin-top: 4px; font-size: 0.8rem; color: var(--ok); font-weight: 600; }
+.opened-badge::before { content: "✓ "; }

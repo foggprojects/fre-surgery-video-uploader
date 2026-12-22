@@ -55,16 +55,28 @@
         <label>Default video description <span class="muted">(optional)</span>
           <textarea name="defaultDescription" rows="2"></textarea>
         </label>
-        <label>Privacy
-          <select name="privacyStatus">
-            <option value="unlisted">Unlisted (anyone with the link)</option>
-            <option value="private">Private (only invited Google accounts)</option>
-          </select>
-        </label>
-        <p class="muted">Patients can only open Unlisted links. Private videos need to be shared with each viewer's Google account.</p>
+        <p class="muted">Every video starts as <strong>Unlisted</strong>. To make one Public, change its Visibility in the list before uploading.</p>
         <div class="row">
           <button type="submit">Save settings</button>
           <button type="button" id="reset-settings" class="secondary">Restore defaults</button>
+        </div>
+      </form>
+    </details>
+
+    <details id="gmail-template-panel" class="card">
+      <summary>Email Template (for "Open in Gmail")</summary>
+      <form id="gmail-template-form" class="settings">
+        <label>Subject
+          <input name="subject" type="text" autocomplete="off">
+        </label>
+        <label>Body <span class="muted">({{LINK}} is replaced with that video's YouTube link)</span>
+          <textarea name="body" rows="8"></textarea>
+        </label>
+        <p class="muted">Saved in this browser only. "Open in Gmail" opens a pre-filled draft in a new tab; nothing is sent until you press Send in Gmail.</p>
+        <p id="gmail-template-warning" class="warning" hidden>The body has no {{LINK}} placeholder, so the YouTube link will not appear in the email.</p>
+        <div class="row">
+          <button type="submit">Save template</button>
+          <button type="button" id="reset-gmail-template" class="secondary">Restore default template</button>
         </div>
       </form>
     </details>
@@ -92,17 +104,21 @@
       </div>
       <p id="survey-warning" class="warning" hidden>Survey URL is not set yet — add it in Settings so it appears in emails and texts.</p>
 
+      <div class="table-wrap">
       <table class="videos">
         <thead>
           <tr>
             <th scope="col">Video # (Title)</th>
+            <th scope="col">Visibility</th>
             <th scope="col">Status / Progress</th>
             <th scope="col">YouTube Link</th>
+            <th scope="col">Patient Email &amp; Gmail</th>
             <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
       </table>
+      </div>
       <p id="empty" class="muted center">No videos yet.</p>
     </section>
   </main>
