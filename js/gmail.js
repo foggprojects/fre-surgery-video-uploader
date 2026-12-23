@@ -6,8 +6,26 @@
 export const GMAIL_TEMPLATE_KEY = 'fre-uploader-gmail-template-v1';
 
 export const DEFAULT_GMAIL_TEMPLATE = Object.freeze({
-  subject: 'Your Surgery Video — Fogg Remington Eyecare',
-  body: ['Hello,', '', 'Here is the link to your surgery video:', '{{LINK}}', '', 'Best regards,', 'Fogg Remington Eyecare'].join('\n'),
+  subject: 'Your Cataract Surgery Video',
+  body: [
+    'Dear Friend,',
+    '',
+    "I hope you're doing well and enjoying the benefits of your cataract surgery. First and foremost, I want to thank you for trusting me with your care. It was truly a pleasure to work with you throughout the process, and I'm glad to see you're on the path to better vision.",
+    '',
+    'If you are happy with the outcome of your surgery and your experience in our office, I would greatly appreciate it if you could take a moment to leave a 5-star review on our Google page. Your kind feedback helps others find the quality care they deserve.',
+    '',
+    'You can submit your review here: https://g.co/kgs/XTFPAHM',
+    '',
+    "Also, if you'd like to revisit the details of your surgery, you can view a video about the procedure here: {{LINK}}",
+    '',
+    "Thank you again for your trust and support. If you need anything, please don't hesitate to reach out.",
+    '',
+    'Best regards,',
+    '',
+    'Dr. Steven Fogg',
+    '',
+    '(559) 269-7000',
+  ].join('\n'),
 });
 
 /** Keep only string subject/body; fall back to the defaults when missing. */

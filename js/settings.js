@@ -10,8 +10,8 @@ export const VIDEO_VISIBILITY_OPTIONS = ['unlisted', 'public'];
 export const DEFAULT_VIDEO_VISIBILITY = 'unlisted';
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  clientId: '',
-  surveyUrl: '',
+  clientId: '365207179343-cbp9ki7r6sv38cubqje7hnlcaukkouss.apps.googleusercontent.com',
+  surveyUrl: 'https://g.co/kgs/XTFPAHM',
   emailSubject: DEFAULT_EMAIL_SUBJECT,
   emailBody: DEFAULT_EMAIL_BODY,
   smsTemplate: DEFAULT_SMS_TEMPLATE,

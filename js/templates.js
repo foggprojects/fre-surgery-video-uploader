@@ -1,19 +1,26 @@
 // Message templates and link helpers. Templates only ever contain the video
 // link and survey link — never patient names, emails or phone numbers.
 
-export const DEFAULT_EMAIL_SUBJECT = 'Your cataract surgery video';
+export const DEFAULT_EMAIL_SUBJECT = 'Your Cataract Surgery Video';
 
 export const DEFAULT_EMAIL_BODY = [
-  'Hello,',
+  'Dear Friend,',
   '',
-  'Thank you for trusting us with your cataract surgery. Here is the link to your surgery video (only people with this link can view it):',
-  '{{VIDEO_URL}}',
+  "I hope you're doing well and enjoying the benefits of your cataract surgery. First and foremost, I want to thank you for trusting me with your care. It was truly a pleasure to work with you throughout the process, and I'm glad to see you're on the path to better vision.",
   '',
-  'We would be grateful if you could take a moment to complete a short survey about your experience:',
-  '{{SURVEY_URL}}',
+  'If you are happy with the outcome of your surgery and your experience in our office, I would greatly appreciate it if you could take a moment to leave a 5-star review on our Google page. Your kind feedback helps others find the quality care they deserve.',
   '',
-  'Thank you,',
-  'Your surgical team',
+  'You can submit your review here: {{SURVEY_URL}}',
+  '',
+  "Also, if you'd like to revisit the details of your surgery, you can view a video about the procedure here: {{VIDEO_URL}}",
+  '',
+  "Thank you again for your trust and support. If you need anything, please don't hesitate to reach out.",
+  '',
+  'Best regards,',
+  '',
+  'Dr. Steven Fogg',
+  '',
+  '(559) 269-7000',
 ].join('\n');
 
 export const DEFAULT_SMS_TEMPLATE =
