@@ -9,6 +9,9 @@ import { canChangeVisibility, UploadQueue } from './uploader.js';
 import { sanitizeVideoVisibility } from './settings.js';
 import { gmailMessage, isValidEmail, sendGmailMessage } from './gmail.js';
 import { createDemoFiles, createMockYouTubeFetch } from './mock-fetch.js';
+import {
+  OAUTH_STATE_KEY, buildAuthUrl, hasScope, isOAuthResponseHash, parseOAuthHash, randomNonce, redirectUri, verifyState,
+} from './oauth-redirect.js';
 
 const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
 const YOUTUBE_READ_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly'; // optional: shows the channel name & photo
@@ -39,12 +42,8 @@ const AVATAR_URL_RE = /^https:\/\/([a-z0-9-]+\.)*(googleusercontent|ggpht)\.com\
 
 const yt = { token: null, expiresAt: 0, clientId: '', title: '', handle: '', picture: '', seq: 0 };
 const gm = { token: null, expiresAt: 0, clientId: '', email: '', name: '', picture: '', seq: 0 };
-let ytClient = null;
-let ytClientId = '';
-let gmClient = null;
-let gmClientId = '';
-let startAfterSignIn = false; // resume upload after connecting YouTube
-let afterGmailSignIn = null; // e.g. resume "Email Everyone" after connecting Gmail
+let navigatingForAuth = false; // true while we intentionally leave the page for Google sign-in
+const QUEUE_REDIRECT_CONFIRM = 'Connecting will reload this page and clear the current video list. Connect both YouTube and Gmail before adding videos so you do not have to re-add them. Continue to Google sign-in?';
 
 function saveConn(key, conn, meta) {
   try {
@@ -112,22 +111,13 @@ function getToken() { return validToken(yt, clearYt); }
 /** Gmail access token for sending (null if not connected or expired). */
 function getGmailToken() { return validToken(gm, clearGm); }
 
-function gisApi() {
-  return (window.google && window.google.accounts && window.google.accounts.oauth2) || null;
-}
-
 function checkClientReady() {
   if (!settings.clientId) {
     showMessage('Add your Google OAuth Client ID in Settings first (or turn on Demo mode).');
     $('settings-panel').open = true;
-    return null;
+    return false;
   }
-  const gis = gisApi();
-  if (!gis) {
-    showMessage('Google sign-in did not load. Check the internet connection, or ask IT to allow accounts.google.com.');
-    return null;
-  }
-  return gis;
+  return true;
 }
 
 /** Look up the chosen YouTube channel's name, handle and photo. Optional: uploads work if this fails. */
@@ -167,109 +157,110 @@ async function loadGmailProfile(token, seq) {
   }
 }
 
-function requestYouTubeSignIn() {
-  const gis = checkClientReady();
-  if (!gis) {
-    startAfterSignIn = false;
+/**
+ * Send this tab to Google sign-in (same-tab redirect; no popup).
+ * kind: 'youtube' (YouTube-only scopes, account + Brand Account channel picker) or 'gmail'.
+ */
+function redirectToGoogleSignIn(kind) {
+  if (!checkClientReady()) return;
+  // The redirect reloads the page, which drops the in-memory video list.
+  if (queue.items.length > 0 && !confirm(QUEUE_REDIRECT_CONFIRM)) return;
+  const nonce = randomNonce();
+  try {
+    window.sessionStorage.setItem(OAUTH_STATE_KEY, JSON.stringify({ nonce, kind, ts: Date.now() }));
+  } catch {
+    showMessage('This browser blocked session storage, so Google sign-in cannot be verified. Allow site data for this page and try again.');
     return;
   }
-  if (!ytClient || ytClientId !== settings.clientId) {
-    ytClientId = settings.clientId;
-    ytClient = gis.initTokenClient({
-      client_id: settings.clientId,
+  const authUrl = kind === 'youtube'
+    ? buildAuthUrl({
+      clientId: settings.clientId,
+      redirect: redirectUri(),
       scope: YOUTUBE_SCOPES,
-      // Don't fold in earlier Gmail/profile grants: extra non-YouTube scopes hide the channel picker.
-      include_granted_scopes: false,
-      callback: onYouTubeToken,
-      error_callback: () => {
-        startAfterSignIn = false;
-        showMessage('YouTube connection was closed or blocked. Allow pop-ups for this page and try again.');
-      },
-    });
-  }
-  // select_account (and no hint) so Google shows the account chooser and then the channel picker.
-  ytClient.requestAccessToken({ prompt: 'select_account', include_granted_scopes: false });
-}
-
-function requestGmailSignIn() {
-  const gis = checkClientReady();
-  if (!gis) {
-    afterGmailSignIn = null;
-    return;
-  }
-  if (!gmClient || gmClientId !== settings.clientId) {
-    gmClientId = settings.clientId;
-    gmClient = gis.initTokenClient({
-      client_id: settings.clientId,
+      state: nonce,
+      // Account chooser, then the channel picker. No login hint, so Google does not skip straight to one account.
+      prompt: 'select_account',
+    })
+    : buildAuthUrl({
+      clientId: settings.clientId,
+      redirect: redirectUri(),
       scope: GMAIL_SCOPES,
-      include_granted_scopes: false,
-      callback: onGmailToken,
-      error_callback: () => {
-        afterGmailSignIn = null;
-        showMessage('Gmail connection was closed or blocked. Allow pop-ups for this page and try again.');
-      },
+      state: nonce,
+      loginHint: gm.email || DEFAULT_LOGIN_HINT,
     });
-  }
-  gmClient.requestAccessToken({ prompt: '', hint: gm.email || DEFAULT_LOGIN_HINT });
+  navigatingForAuth = true;
+  window.location.assign(authUrl);
 }
 
-async function onYouTubeToken(response) {
-  const gis = gisApi();
-  if (response.error || !response.access_token) {
-    startAfterSignIn = false;
-    showMessage('YouTube connection failed. Please try again.');
-    return;
+const requestYouTubeSignIn = () => redirectToGoogleSignIn('youtube');
+const requestGmailSignIn = () => redirectToGoogleSignIn('gmail');
+
+function takePendingOAuthState() {
+  try {
+    const raw = window.sessionStorage.getItem(OAUTH_STATE_KEY);
+    window.sessionStorage.removeItem(OAUTH_STATE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    try { window.sessionStorage.removeItem(OAUTH_STATE_KEY); } catch { /* ignore */ }
+    return null;
   }
-  if (gis && !gis.hasGrantedAllScopes(response, YOUTUBE_SCOPE)) {
-    startAfterSignIn = false;
-    showMessage('Permission not granted for "Manage your YouTube videos". Connect YouTube again and allow it.');
-    return;
-  }
-  clearYt();
-  Object.assign(yt, {
-    token: response.access_token,
-    expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000,
-    clientId: settings.clientId,
-  });
-  saveYt();
-  await loadChannelInfo(yt.token, yt.seq);
-  showMessage(yt.title
-    ? 'YouTube connected: ' + yt.title + (yt.handle ? ' (' + yt.handle + ')' : '') + '. Check this is the right channel before uploading.'
-    : 'YouTube connected.', 12000);
-  if (startAfterSignIn || queue.state === 'auth') {
-    startAfterSignIn = false;
-    queue.start();
-  }
-  render();
 }
 
-async function onGmailToken(response) {
-  const gis = gisApi();
-  if (response.error || !response.access_token) {
-    afterGmailSignIn = null;
-    showMessage('Gmail connection failed. Please try again.');
-    return;
+/** If Google sent us back with a token (or error) in the URL fragment, handle it. Returns true if handled. */
+async function handleOAuthReturn() {
+  if (!isOAuthResponseHash(window.location.hash)) return false;
+  const resp = parseOAuthHash(window.location.hash);
+  // Remove the token from the address bar and history right away.
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  const saved = takePendingOAuthState();
+  const kind = verifyState(saved, resp.state);
+  if (!kind) {
+    showMessage('Google sign-in could not be verified (it may have expired or been started in another tab). Please connect again.', 15000);
+    return true;
   }
-  if (gis && !gis.hasGrantedAllScopes(response, GMAIL_SEND_SCOPE)) {
-    afterGmailSignIn = null;
-    showMessage('Permission not granted for "Send email on your behalf". Connect Gmail again and allow it.');
-    return;
+  const label = kind === 'youtube' ? 'YouTube' : 'Gmail';
+  if (resp.error) {
+    showMessage(resp.error === 'access_denied'
+      ? label + ' connection was cancelled or denied.'
+      : label + ' connection failed (' + resp.error + '). Please try again.', 15000);
+    return true;
   }
-  clearGm();
-  Object.assign(gm, {
-    token: response.access_token,
-    expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000,
-    clientId: settings.clientId,
-  });
-  saveGm();
-  showMessage('Gmail connected.');
-  await loadGmailProfile(gm.token, gm.seq); // so confirmations can name the sending account
-  if (afterGmailSignIn) {
-    const next = afterGmailSignIn;
-    afterGmailSignIn = null;
-    setTimeout(next, 0);
+  if (!resp.accessToken) {
+    showMessage(label + ' connection failed. Please try again.');
+    return true;
   }
-  render();
+  if (kind === 'youtube') {
+    if (!hasScope(resp.scope, YOUTUBE_SCOPE)) {
+      showMessage('Permission not granted for "Manage your YouTube videos". Connect YouTube again and allow it.', 15000);
+      return true;
+    }
+    clearYt();
+    Object.assign(yt, {
+      token: resp.accessToken,
+      expiresAt: Date.now() + (resp.expiresIn || 3600) * 1000,
+      clientId: settings.clientId,
+    });
+    saveYt();
+    await loadChannelInfo(yt.token, yt.seq);
+    showMessage(yt.title
+      ? 'YouTube connected: ' + yt.title + (yt.handle ? ' (' + yt.handle + ')' : '') + '. Check this is the right channel before uploading.'
+      : 'YouTube connected.', 12000);
+  } else {
+    if (!hasScope(resp.scope, GMAIL_SEND_SCOPE)) {
+      showMessage('Permission not granted for "Send email on your behalf". Connect Gmail again and allow it.', 15000);
+      return true;
+    }
+    clearGm();
+    Object.assign(gm, {
+      token: resp.accessToken,
+      expiresAt: Date.now() + (resp.expiresIn || 3600) * 1000,
+      clientId: settings.clientId,
+    });
+    saveGm();
+    await loadGmailProfile(gm.token, gm.seq); // so confirmations can name the sending account
+    showMessage(gm.email ? 'Gmail connected: ' + gm.email + '.' : 'Gmail connected.');
+  }
+  return true;
 }
 
 // ---- Upload queue ----
@@ -304,8 +295,7 @@ function startUpload() {
     return;
   }
   if (!settings.demoMode && !getToken()) {
-    startAfterSignIn = true;
-    showMessage('Connect YouTube first and choose the Fogg Cataract Surgery channel. The upload starts once connected.');
+    showMessage('Connect YouTube first and choose the Fogg Cataract Surgery channel, then click Start upload.');
     requestYouTubeSignIn();
     return;
   }
@@ -711,17 +701,16 @@ function listLines(items) {
   return lines.join('\n');
 }
 
-/** Ask to connect Gmail, then run next() once connected. */
-function gmailThen(next) {
-  afterGmailSignIn = next;
-  showMessage('Connect Gmail first. You will be asked to confirm before anything is sent.');
+/** Ask to connect Gmail. Connecting reloads the page, so the user clicks Send / Email Everyone again afterwards. */
+function gmailThen() {
+  showMessage('Connect Gmail first, then click Send or Email Everyone again. You will be asked to confirm before anything is sent.');
   requestGmailSignIn();
 }
 
 function sendOne(item) {
   if (emailBatchRunning || !canSendRow(item)) return;
   if (!settings.demoMode && !getGmailToken()) {
-    gmailThen(() => sendOne(item));
+    gmailThen();
     return;
   }
   const demoNote = settings.demoMode ? '\n\nDemo mode: nothing will actually be sent.' : '';
@@ -739,7 +728,7 @@ function emailEveryone() {
     return;
   }
   if (!settings.demoMode && !getGmailToken()) {
-    gmailThen(emailEveryone);
+    gmailThen();
     return;
   }
   const skipped = queue.items.filter((i) => i.status === 'done' && !i.sent && !isValidEmail(i.patientEmail)).length;
@@ -831,20 +820,20 @@ $('demo-toggle').addEventListener('change', (e) => {
   applySettings({ ...settings, demoMode: e.target.checked });
 });
 $('add-demo').addEventListener('click', () => addFiles(createDemoFiles()));
-$('yt-connect').addEventListener('click', () => { startAfterSignIn = false; requestYouTubeSignIn(); });
-$('yt-switch').addEventListener('click', () => { startAfterSignIn = false; requestYouTubeSignIn(); });
+$('yt-connect').addEventListener('click', () => requestYouTubeSignIn());
+$('yt-switch').addEventListener('click', () => requestYouTubeSignIn());
 $('yt-sign-out').addEventListener('click', () => {
   clearYt();
   showMessage('YouTube disconnected.');
   render();
 });
-$('gmail-connect').addEventListener('click', () => { afterGmailSignIn = null; requestGmailSignIn(); });
+$('gmail-connect').addEventListener('click', () => requestGmailSignIn());
 $('gmail-sign-out').addEventListener('click', () => {
   clearGm();
   showMessage('Gmail disconnected.');
   render();
 });
-$('reauth').addEventListener('click', () => { startAfterSignIn = false; requestYouTubeSignIn(); });
+$('reauth').addEventListener('click', () => requestYouTubeSignIn());
 $('start').addEventListener('click', startUpload);
 $('pause').addEventListener('click', () => queue.pause());
 $('clear-done').addEventListener('click', () => {
@@ -879,11 +868,15 @@ dropZone.addEventListener('drop', (e) => {
   dropZone.classList.remove('dragging');
   addFiles(e.dataTransfer.files);
 });
+// Back/forward cache can restore this page after a trip to Google; re-arm the leave warning.
+window.addEventListener('pageshow', () => { navigatingForAuth = false; });
+
 // Dropping a file outside the zone should not navigate away and lose the list.
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
 window.addEventListener('beforeunload', (e) => {
+  if (navigatingForAuth) return; // going to Google sign-in on purpose (already confirmed if there were videos)
   if (queue.loop || queue.items.some((i) => i.status === 'done' && !i.sent)) {
     e.preventDefault();
     e.returnValue = '';
@@ -893,3 +886,7 @@ window.addEventListener('beforeunload', (e) => {
 fillForm(settings);
 $('demo-toggle').checked = settings.demoMode;
 render();
+// Returning from Google sign-in (token or error in the URL fragment).
+if (isOAuthResponseHash(window.location.hash)) {
+  handleOAuthReturn().then(() => render());
+}
