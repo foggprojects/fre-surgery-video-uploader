@@ -10,7 +10,7 @@ export const DEFAULT_EMAIL_BODY = [
   '',
   'If you are happy with the outcome of your surgery and your experience in our office, I would greatly appreciate it if you could take a moment to leave a 5-star review on our Google page. Your kind feedback helps others find the quality care they deserve.',
   '',
-  'You can submit your review here: https://g.co/kgs/XTFPAHM',
+  'You can submit your review here: https://search.google.com/local/writereview?placeid=ChIJN8sulDVdlIARr2VjXbVKRB4',
   '',
   "Also, if you'd like to revisit the details of your surgery, you can view a video about the procedure here: {{LINK}}",
   '',

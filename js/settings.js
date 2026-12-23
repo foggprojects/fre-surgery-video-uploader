@@ -11,7 +11,7 @@ export const DEFAULT_VIDEO_VISIBILITY = 'public';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   clientId: '365207179343-cbp9ki7r6sv38cubqje7hnlcaukkouss.apps.googleusercontent.com',
-  surveyUrl: 'https://g.co/kgs/XTFPAHM',
+  surveyUrl: 'https://search.google.com/local/writereview?placeid=ChIJN8sulDVdlIARr2VjXbVKRB4',
   emailSubject: DEFAULT_EMAIL_SUBJECT,
   emailBody: DEFAULT_EMAIL_BODY,
   smsTemplate: DEFAULT_SMS_TEMPLATE,
@@ -44,10 +44,32 @@ export function sanitizeSettings(input) {
   return out;
 }
 
+// Old Google review short link, which only opened a Google search for Dr. Fogg.
+export const OLD_REVIEW_URL = 'https://g.co/kgs/XTFPAHM';
+
+/** Replace the old review short link with the direct write-a-review link; other text is untouched. */
+function migrateReviewLink(value) {
+  return typeof value === 'string' && value.includes(OLD_REVIEW_URL)
+    ? value.split(OLD_REVIEW_URL).join(DEFAULT_SETTINGS.surveyUrl)
+    : value;
+}
+
 export function loadSettings(storage) {
   try {
     const raw = storage && storage.getItem(STORAGE_KEY);
-    return sanitizeSettings(raw ? JSON.parse(raw) : null);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const settings = sanitizeSettings(parsed);
+    if (parsed && typeof parsed === 'object') {
+      // One-time fix: saved templates that still contain the old review link get the direct link.
+      const emailBody = migrateReviewLink(settings.emailBody);
+      const surveyUrl = migrateReviewLink(settings.surveyUrl).trim();
+      if (emailBody !== settings.emailBody || surveyUrl !== settings.surveyUrl) {
+        settings.emailBody = emailBody;
+        settings.surveyUrl = surveyUrl;
+        saveSettings(storage, settings);
+      }
+    }
+    return settings;
   } catch {
     return sanitizeSettings(null);
   }

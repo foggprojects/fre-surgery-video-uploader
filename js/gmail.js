@@ -14,7 +14,7 @@ export const DEFAULT_GMAIL_TEMPLATE = Object.freeze({
     '',
     'If you are happy with the outcome of your surgery and your experience in our office, I would greatly appreciate it if you could take a moment to leave a 5-star review on our Google page. Your kind feedback helps others find the quality care they deserve.',
     '',
-    'You can submit your review here: https://g.co/kgs/XTFPAHM',
+    'You can submit your review here: https://search.google.com/local/writereview?placeid=ChIJN8sulDVdlIARr2VjXbVKRB4',
     '',
     "Also, if you'd like to revisit the details of your surgery, you can view a video about the procedure here: {{LINK}}",
     '',
@@ -41,7 +41,15 @@ export function sanitizeGmailTemplate(input) {
 export function loadGmailTemplate(storage) {
   try {
     const raw = storage && storage.getItem(GMAIL_TEMPLATE_KEY);
-    return sanitizeGmailTemplate(raw ? JSON.parse(raw) : null);
+    const template = sanitizeGmailTemplate(raw ? JSON.parse(raw) : null);
+    // One-time fix: an older saved template with the old review short link gets the direct link.
+    const OLD_REVIEW_URL = 'https://g.co/kgs/XTFPAHM';
+    const NEW_REVIEW_URL = 'https://search.google.com/local/writereview?placeid=ChIJN8sulDVdlIARr2VjXbVKRB4';
+    if (template.body.includes(OLD_REVIEW_URL)) {
+      template.body = template.body.split(OLD_REVIEW_URL).join(NEW_REVIEW_URL);
+      saveGmailTemplate(storage, template);
+    }
+    return template;
   } catch {
     return sanitizeGmailTemplate(null);
   }
