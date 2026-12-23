@@ -235,7 +235,7 @@ function el(tag, props = {}, children = []) {
     if (key === 'text') node.textContent = value;
     else if (key === 'class') node.className = value;
     else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (key.startsWith('aria-')) node.setAttribute(key, value);
+    else if (key.startsWith('aria-') || key.startsWith('data-')) node.setAttribute(key, value);
     else node[key] = value;
   }
   for (const child of children) if (child) node.append(child);
@@ -284,7 +284,7 @@ function buildRow(item) {
 
   // Status / progress (+ Retry for failed rows, Remove for removable rows that are not done)
   const statusCell = el('td', { class: 'status' });
-  const statusClass = item.status === 'done' ? 'status-done' : item.status === 'failed' ? 'status-failed' : '';
+  const statusClass = ['status-text', item.status === 'done' ? 'status-done' : item.status === 'failed' ? 'status-failed' : ''].filter(Boolean).join(' ');
   statusCell.append(el('span', { class: statusClass, text: statusText(item) }));
   if (item.status !== 'failed') statusCell.append(el('progress', { max: 100, value: percent(item) }));
   if (item.note) statusCell.append(el('span', { class: 'note', text: item.note }));
@@ -351,6 +351,17 @@ function buildRow(item) {
       item.patientEmail = e.target.value;
       refreshSendControls(item);
     },
+    onkeydown: (e) => {
+      if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+      const inputs = [...document.querySelectorAll('#rows input.email-input:not(:disabled)')];
+      const idx = inputs.indexOf(e.target);
+      if (idx === -1) return;
+      const next = inputs[idx + (e.shiftKey ? -1 : 1)];
+      if (!next) return;
+      e.preventDefault();
+      next.focus();
+      next.select();
+    },
   }));
   if (item.sent) {
     emailRow.append(el('span', { class: 'sent-badge', text: item.sentDemo ? 'Sent ✓ (demo)' : 'Sent ✓' }));
@@ -377,8 +388,8 @@ function buildRow(item) {
 }
 
 function rowSignature(item) {
-  // patientEmail is deliberately not part of the signature: typing must not rebuild the row.
-  return [item.status, percent(item), item.note, item.privacyWarning, item.error, item.videoId, item.sent,
+  // patientEmail and upload percent are deliberately excluded: typing and progress ticks must not rebuild the row.
+  return [item.status, item.note, item.privacyWarning, item.error, item.videoId, item.sent,
     item.sessionUrl ? 1 : 0, item.privacyStatus, item.title, item.sendState || '', item.sendError || '',
     item.sentDemo ? 1 : 0, emailBatchRunning ? 1 : 0].join('|');
 }
@@ -421,6 +432,7 @@ function render() {
   for (const item of queue.items) {
     let row = rows.get(item.id);
     const sig = rowSignature(item);
+    const pct = percent(item);
     if (!row || row.sig !== sig) {
       const tr = buildRow(item);
       if (row) {
@@ -428,8 +440,14 @@ function render() {
         row.tr.replaceWith(tr);
         restoreFocus(tr, focus);
       }
-      row = { tr, sig };
+      row = { tr, sig, pct };
       rows.set(item.id, row);
+    } else if (row.pct !== pct) {
+      const label = row.tr.querySelector('.status-text');
+      if (label) label.textContent = statusText(item);
+      const bar = row.tr.querySelector('progress');
+      if (bar) bar.value = pct;
+      row.pct = pct;
     }
     const expectedPosition = previous ? previous.nextSibling : tbody.firstChild;
     if (row.tr !== expectedPosition) tbody.insertBefore(row.tr, expectedPosition);
