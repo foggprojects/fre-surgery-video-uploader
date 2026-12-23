@@ -136,8 +136,35 @@ function encodeHeaderWord(text) {
   return words.join('\r\n ');
 }
 
+function escapeHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/** Convert plain-text paragraphs into Gmail-style flowing HTML with clickable https links. */
+function bodyToHtml(text) {
+  const lines = String(text ?? '').replace(/\r\n|\r/g, '\n').split('\n');
+  const rendered = lines.map((line) => {
+    if (!line.trim()) return '<div><br></div>';
+    const linked = escapeHtml(line).replace(
+      /(https?:\/\/[^\s<>"']+)/g,
+      (url) => `<a href="${url}">${url}</a>`,
+    );
+    return `<div>${linked}</div>`;
+  });
+  return `<div dir="ltr">${rendered.join('')}</div>`;
+}
+
+function wrapBase64(b64) {
+  return b64.replace(/.{1,76}/g, '$&\r\n').replace(/\r\n$/, '');
+}
+
 /**
- * Build a plain-text UTF-8 RFC 2822 email and return it base64url-encoded for Gmail API { raw }.
+ * Build a multipart/alternative (text/plain + text/html) UTF-8 RFC 2822 email
+ * and return it base64url-encoded for Gmail API { raw }.
  * Throws if "to" or "subject" contains CR/LF (header injection) or "to" is not a valid address.
  */
 export function buildRawEmail({ to, subject, body }) {
@@ -149,15 +176,28 @@ export function buildRawEmail({ to, subject, body }) {
   if (!isValidEmail(toStr)) throw new Error('Invalid email address.');
   // eslint-disable-next-line no-control-regex
   const subjectHeader = /[^\x20-\x7E]/.test(subjectStr) ? encodeHeaderWord(subjectStr) : subjectStr;
-  const bodyStr = String(body ?? '').replace(/\r\n|\r|\n/g, '\r\n');
+  const plainBody = String(body ?? '').replace(/\r\n|\r|\n/g, '\r\n');
+  const htmlBody = bodyToHtml(body);
+  const boundary = 'fre-surgery-video-alt-boundary';
   const message = [
     `To: ${toStr}`,
     `Subject: ${subjectHeader}`,
     'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset="UTF-8"',
-    'Content-Transfer-Encoding: 8bit',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
     '',
-    bodyStr,
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrapBase64(base64Std(utf8(plainBody))),
+    '',
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    wrapBase64(base64Std(utf8(htmlBody))),
+    '',
+    `--${boundary}--`,
   ].join('\r\n');
   return encodeBase64Url(utf8(message));
 }
