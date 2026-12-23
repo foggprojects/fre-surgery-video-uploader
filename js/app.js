@@ -281,7 +281,7 @@ const queue = new UploadQueue({
 function addFiles(fileList) {
   const files = Array.from(fileList);
   const videos = files.filter(isVideoFile);
-  // New videos always start Unlisted; Public is chosen per row on purpose.
+  // New videos start Public by default; switch to Unlisted per row before uploading if needed.
   const { added, duplicates } = queue.add(videos, { description: settings.defaultDescription });
   const parts = [`Added ${added} video${added === 1 ? '' : 's'}.`];
   if (duplicates) parts.push(`Skipped ${duplicates} already in the list.`);
@@ -397,7 +397,7 @@ function buildRow(item) {
         render();
       },
     });
-    for (const [value, label] of [['unlisted', 'Unlisted'], ['public', 'Public']]) {
+    for (const [value, label] of [['public', 'Public'], ['unlisted', 'Unlisted']]) {
       select.append(el('option', { value, text: label, selected: value === visibility }));
     }
     visCell.append(select);

@@ -271,8 +271,8 @@ export class UploadQueue {
         type: file.type || 'video/mp4',
         title: titleFromFilename(file.name),
         description: defaults.description || '',
-        // Per-video visibility always starts Unlisted, whatever the global setting says.
-        privacyStatus: 'unlisted',
+        // Per-video visibility starts Public by default and can be changed to Unlisted per row.
+        privacyStatus: 'public',
         // Typed by the user per row, kept in memory only (never written to storage).
         patientEmail: '',
         gmailOpened: false,

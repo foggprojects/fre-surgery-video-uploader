@@ -6,8 +6,8 @@ export const PRIVACY_OPTIONS = ['unlisted', 'private']; // global default: never
 
 // Per-video visibility. Every new video starts Unlisted; Public is only ever
 // chosen on purpose, one video at a time (e.g. when the patient signed a release).
-export const VIDEO_VISIBILITY_OPTIONS = ['unlisted', 'public'];
-export const DEFAULT_VIDEO_VISIBILITY = 'unlisted';
+export const VIDEO_VISIBILITY_OPTIONS = ['public', 'unlisted'];
+export const DEFAULT_VIDEO_VISIBILITY = 'public';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   clientId: '365207179343-cbp9ki7r6sv38cubqje7hnlcaukkouss.apps.googleusercontent.com',

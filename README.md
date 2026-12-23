@@ -1,6 +1,6 @@
 # Surgery Video Uploader
 
-Static, zero-install browser tool for uploading surgery MP4 videos directly to YouTube. Every video starts as **Unlisted** and can be switched to **Public** one video at a time before it uploads. After uploading, it sends each patient their video link by email from the signed-in Google account, one row at a time with **Send** or all at once with **Email Everyone**. Includes CSV export.
+Static, zero-install browser tool for uploading surgery MP4 videos directly to YouTube. Every video starts as **Public** and can be switched to **Unlisted** one video at a time before it uploads. After uploading, it sends each patient their video link by email from the signed-in Google account, one row at a time with **Send** or all at once with **Email Everyone**. Includes CSV export.
 
 - **100% client-side:** No backend server and no database. Patient email addresses typed into the list stay in the page's memory only and are never saved in the browser. They go only to Google's Gmail API, as the recipient of that patient's email, after you confirm.
 - **Direct to YouTube:** Videos stream straight from the browser to YouTube's official resumable upload API.
