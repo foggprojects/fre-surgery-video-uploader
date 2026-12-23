@@ -91,3 +91,13 @@ tr.sent td { background: #eef7ef; }
 .videos .email-input { width: 190px; }
 .opened-badge { display: inline-block; margin-top: 4px; font-size: 0.8rem; color: var(--ok); font-weight: 600; }
 .opened-badge::before { content: "✓ "; }
+
+/* Retry / Remove live in the Status / Progress cell */
+.status-actions { margin-top: 6px; }
+
+/* Sending emails */
+.sent-badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 700; background: #dff0e2; color: var(--ok); white-space: nowrap; }
+.sending-label { font-size: 0.9rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.send-error { display: block; margin-top: 4px; font-size: 0.85rem; font-weight: 600; color: var(--bad); }
+.videos .email-input:disabled { background: #eef0f3; color: var(--muted); }
+#email-all { margin-left: auto; font-weight: 600; }

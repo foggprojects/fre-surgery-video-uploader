@@ -1,20 +1,21 @@
 # Surgery Video Uploader
 
-Static, zero-install browser tool for uploading surgery MP4 videos directly to YouTube. Every video starts as **Unlisted** and can be switched to **Public** one video at a time before it uploads. Includes one-click Gmail drafts, email drafts, SMS text copy, and CSV export.
+Static, zero-install browser tool for uploading surgery MP4 videos directly to YouTube. Every video starts as **Unlisted** and can be switched to **Public** one video at a time before it uploads. After uploading, it sends each patient their video link by email from the signed-in Google account, one row at a time with **Send** or all at once with **Email Everyone**. Includes CSV export.
 
-- **100% client-side:** No backend server and no database. Patient email addresses typed into the list stay in the page's memory only and are never saved in the browser or sent anywhere except into the Gmail draft you open.
+- **100% client-side:** No backend server and no database. Patient email addresses typed into the list stay in the page's memory only and are never saved in the browser. They go only to Google's Gmail API, as the recipient of that patient's email, after you confirm.
 - **Direct to YouTube:** Videos stream straight from the browser to YouTube's official resumable upload API.
+- **Send-only email:** The page asks for the `gmail.send` permission, which can send email but cannot read the inbox.
 
 ## One-time setup (Google OAuth Client ID)
 
-1. Sign into [Google Cloud Console](https://console.cloud.google.com/) with the Google account that owns the YouTube channel, create a project, and enable **YouTube Data API v3**.
-2. Under **APIs & Services → OAuth consent screen**, add the scope `https://www.googleapis.com/auth/youtube.upload` and add the channel's Google account under **Test users** (if in Testing mode).
+1. Sign into [Google Cloud Console](https://console.cloud.google.com/) with the Google account that owns the YouTube channel, create a project, and enable **YouTube Data API v3** and **Gmail API**.
+2. Under **Google Auth Platform → Data Access**, add the scopes `https://www.googleapis.com/auth/youtube.upload`, `https://www.googleapis.com/auth/gmail.send` and (optional, to show which account is signed in) `https://www.googleapis.com/auth/userinfo.email`. Under **Audience**, add the channel's Google account under **Test users** (if in Testing mode).
 3. Under **APIs & Services → Credentials → Create Credentials → OAuth client ID → Web application**, add the hosted page origin (for example `https://foggprojects.github.io`) under **Authorized JavaScript origins**.
-4. Open the app, open **Settings**, paste the **Client ID** and your **Survey URL**, and click **Save settings**.
+4. The **Client ID** is pre-filled in **Settings & Email Template**. Paste a different one there and click **Save settings** only if it changes.
 
 ## Usage
 
-1. Click **Sign in with Google** (or enable **Demo mode** to test without uploading).
+1. Click **Sign in with Google** (or enable **Demo mode** to test without uploading or sending). The top bar shows which account is signed in.
 2. Drag and drop or select MP4 files, then click **Start upload**.
 3. Before uploading, set any video's **Visibility** to Public if it should be public.
-4. Paste your subject and body into **Email Template** once (use {{LINK}} where the video link goes). As videos finish, type the patient's email if you have it and click **Open in Gmail** to open a pre-filled draft. **Draft Email**, **Copy Text**, **Copy Link**, and **Download CSV** are also available.
+4. Check the subject and body in **Settings & Email Template** (use {{LINK}} where the video link goes). As videos finish, type each patient's email. Click **Send** on one row, or **Email Everyone** to send every finished row that has a valid email. You confirm the list (and the sending account) before anything is sent. Sent rows show **Sent ✓** and are never sent twice. **Download CSV** saves the list of links.

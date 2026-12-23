@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://www.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://www.googleapis.com https://gmail.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>FRE Surgery Video Uploader</title>
   <link rel="icon" href="data:,">
@@ -22,7 +22,7 @@
   </header>
 
   <div id="demo-banner" class="banner banner-demo" hidden>
-    <strong>DEMO MODE — no real YouTube upload</strong>
+    <strong>DEMO MODE — no real YouTube upload and no real emails</strong>
     <button type="button" id="add-demo">Add sample demo videos</button>
   </div>
 
@@ -37,7 +37,7 @@
     <details id="settings-panel" class="card">
       <summary>Settings &amp; Email Template</summary>
       <form id="settings-form" class="settings">
-        <label>Email subject <span class="muted">(for "Open in Gmail")</span>
+        <label>Email subject <span class="muted">(sent to each patient)</span>
           <input name="emailSubject" type="text" autocomplete="off">
         </label>
         <label>Email body <span class="muted">({{LINK}} is replaced with that video's YouTube link)</span>
@@ -50,7 +50,7 @@
         <label>Default video description <span class="muted">(optional)</span>
           <textarea name="defaultDescription" rows="2"></textarea>
         </label>
-        <p class="muted">Saved in this browser only. Every video starts as <strong>Unlisted</strong>; change Visibility per row before uploading if needed. "Open in Gmail" opens a pre-filled draft — nothing is sent until you click Send in Gmail.</p>
+        <p class="muted">Saved in this browser only. Every video starts as <strong>Unlisted</strong>; change Visibility per row before uploading if needed. Emails are sent from the signed-in Google account when you click <strong>Send</strong> or <strong>Email Everyone</strong>, after you confirm.</p>
         <div class="row">
           <button type="submit">Save settings</button>
           <button type="button" id="reset-settings" class="secondary">Restore defaults</button>
@@ -73,6 +73,7 @@
         <button type="button" id="clear-done" class="secondary">Clear completed</button>
         <button type="button" id="clear-all" class="secondary">Clear all</button>
         <button type="button" id="download-csv" class="secondary">Download CSV</button>
+        <button type="button" id="email-all" disabled>Email Everyone</button>
       </div>
 
       <div class="overall">
@@ -88,8 +89,7 @@
             <th scope="col">Visibility</th>
             <th scope="col">Status / Progress</th>
             <th scope="col">YouTube Link</th>
-            <th scope="col">Patient Email &amp; Gmail</th>
-            <th scope="col">Actions</th>
+            <th scope="col">Patient Email</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>
