@@ -22,21 +22,63 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let settings = loadSettings(window.localStorage);
 
-// ---- Google sign-in (token kept in memory only) ----
+// ---- Google sign-in (1-hour token kept in sessionStorage so reloads stay signed in) ----
+const SESSION_TOKEN_KEY = 'fre-uploader-auth-v1';
+const DEFAULT_LOGIN_HINT = 'stevenfoggmd@gmail.com';
 let accessToken = null;
 let tokenExpiresAt = 0;
 let tokenClient = null;
 let tokenClientId = '';
 let startAfterSignIn = false;
-let signedInEmail = ''; // from Google userinfo; memory only
+let signedInEmail = ''; // from Google userinfo
 let signInSeq = 0;
 let afterSignIn = null; // e.g. resume "Email Everyone" after signing in
+
+function saveSessionToken() {
+  try {
+    if (!accessToken) {
+      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+      return;
+    }
+    window.sessionStorage.setItem(
+      SESSION_TOKEN_KEY,
+      JSON.stringify({ accessToken, tokenExpiresAt, signedInEmail, clientId: settings.clientId }),
+    );
+  } catch {
+    /* sessionStorage blocked; fall back to memory only */
+  }
+}
+
+function restoreSessionToken() {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_TOKEN_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (
+      saved &&
+      typeof saved.accessToken === 'string' &&
+      saved.clientId === settings.clientId &&
+      Number(saved.tokenExpiresAt) > Date.now() + 60_000
+    ) {
+      accessToken = saved.accessToken;
+      tokenExpiresAt = Number(saved.tokenExpiresAt);
+      signedInEmail = typeof saved.signedInEmail === 'string' ? saved.signedInEmail : '';
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    /* ignore corrupt or blocked sessionStorage */
+  }
+}
+
+restoreSessionToken();
 
 function clearToken() {
   accessToken = null;
   tokenExpiresAt = 0;
   signedInEmail = '';
   signInSeq += 1;
+  saveSessionToken();
 }
 
 function getToken() {
@@ -53,6 +95,7 @@ async function loadSignedInEmail(token, seq) {
     const data = await res.json();
     if (seq === signInSeq && accessToken === token && data && typeof data.email === 'string') {
       signedInEmail = data.email;
+      saveSessionToken();
       render();
     }
   } catch {
@@ -84,7 +127,7 @@ function requestSignIn() {
       },
     });
   }
-  tokenClient.requestAccessToken({ prompt: '' });
+  tokenClient.requestAccessToken({ prompt: '', hint: signedInEmail || DEFAULT_LOGIN_HINT });
 }
 
 async function onToken(response) {
@@ -108,6 +151,7 @@ async function onToken(response) {
   clearToken();
   accessToken = response.access_token;
   tokenExpiresAt = Date.now() + Number(response.expires_in || 3600) * 1000;
+  saveSessionToken();
   showMessage('Signed in to Google.');
   await loadSignedInEmail(accessToken, signInSeq); // so confirmations can name the sending account
   if (afterSignIn) {
