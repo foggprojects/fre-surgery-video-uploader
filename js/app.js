@@ -4,16 +4,10 @@
 import { isVideoFile, sanitizeTitle, titleFromFilename } from './filename.js';
 import { itemsToCsvRows, toCsv } from './csv.js';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, sanitizeSettings } from './settings.js';
-import { patientMessages, youtubeUrl } from './templates.js';
+import { youtubeUrl } from './templates.js';
 import { canChangeVisibility, UploadQueue } from './uploader.js';
 import { sanitizeVideoVisibility } from './settings.js';
-import {
-  DEFAULT_GMAIL_TEMPLATE,
-  gmailComposeUrl,
-  gmailMessage,
-  loadGmailTemplate,
-  saveGmailTemplate,
-} from './gmail.js';
+import { gmailComposeUrl, gmailMessage } from './gmail.js';
 import { createDemoFiles, createMockYouTubeFetch } from './mock-fetch.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
@@ -21,7 +15,6 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let settings = loadSettings(window.localStorage);
-let gmailTemplate = loadGmailTemplate(window.localStorage);
 
 // ---- Google sign-in (token kept in memory only) ----
 let accessToken = null;
@@ -277,7 +270,7 @@ function buildRow(item) {
       text: 'Open in Gmail',
     });
     const refreshHref = () => {
-      const msg = gmailMessage(gmailTemplate, link);
+      const msg = gmailMessage({ subject: settings.emailSubject, body: settings.emailBody }, link);
       gmail.href = gmailComposeUrl(item.patientEmail, msg.subject, msg.body);
     };
     refreshHref();
@@ -298,11 +291,9 @@ function buildRow(item) {
   // Actions
   const actions = el('div', { class: 'actions' });
   if (item.status === 'done') {
-    const msg = patientMessages(item.videoId, settings);
+    const link = youtubeUrl(item.videoId);
     actions.append(
-      el('a', { class: 'button small', href: msg.mailto, text: 'Draft Email', onclick: () => { openingMailto = true; setTimeout(() => { openingMailto = false; }, 1000); } }),
-      copyButton('Copy Text', () => msg.sms),
-      copyButton('Copy Link', () => msg.link),
+      copyButton('Copy Link', () => link),
       el('label', { class: 'toggle' }, [
         el('input', { type: 'checkbox', checked: item.sent, onchange: (e) => { item.sent = e.target.checked; render(); } }),
         document.createTextNode('Sent ✓'),
@@ -396,7 +387,6 @@ function render() {
 
   $('demo-banner').hidden = !settings.demoMode;
   $('auth-banner').hidden = queue.state !== 'auth';
-  $('survey-warning').hidden = Boolean(settings.surveyUrl);
   const signedIn = Boolean(getToken());
   $('auth-status').textContent = settings.demoMode ? 'Demo — no Google account used' : signedIn ? 'Signed in' : 'Not signed in';
   $('sign-in').hidden = settings.demoMode || signedIn;
@@ -422,19 +412,26 @@ function showMessage(text) {
 // ---- Settings form ----
 const form = $('settings-form');
 
+function updateEmailWarning(body) {
+  $('email-template-warning').hidden = /\{\{\s*(LINK|VIDEO_URL)\s*\}\}/.test(body);
+}
+
 function fillForm(values) {
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     if (form.elements[key]) form.elements[key].value = values[key];
   }
+  updateEmailWarning(values.emailBody || '');
 }
 
 function applySettings(next) {
   settings = sanitizeSettings(next);
   const saved = saveSettings(window.localStorage, settings);
-  rows.forEach((row) => { row.sig = ''; }); // rebuild mailto/SMS with new templates
+  rows.forEach((row) => { row.sig = ''; });
   render();
   return saved;
 }
+
+form.elements.emailBody.addEventListener('input', (e) => updateEmailWarning(e.target.value));
 
 form.addEventListener('submit', (e) => {
   e.preventDefault();
@@ -448,48 +445,11 @@ form.addEventListener('submit', (e) => {
 });
 
 $('reset-settings').addEventListener('click', () => {
-  if (!confirm('Restore default templates and settings? Your Client ID will be kept.')) return;
-  applySettings({ ...DEFAULT_SETTINGS, clientId: settings.clientId, demoMode: settings.demoMode });
+  if (!confirm('Restore default email template and settings? Your Client ID will be kept.')) return;
+  applySettings({ ...DEFAULT_SETTINGS, clientId: settings.clientId || DEFAULT_SETTINGS.clientId, demoMode: settings.demoMode });
   fillForm(settings);
+  showMessage('Default settings restored.');
 });
-
-// ---- Gmail email template ----
-const gmailForm = $('gmail-template-form');
-
-function fillGmailForm(template) {
-  gmailForm.elements.subject.value = template.subject;
-  gmailForm.elements.body.value = template.body;
-  updateGmailWarning(template.body);
-}
-
-function updateGmailWarning(body) {
-  $('gmail-template-warning').hidden = /\{\{\s*(LINK|VIDEO_URL)\s*\}\}/.test(body);
-}
-
-gmailForm.elements.body.addEventListener('input', (e) => updateGmailWarning(e.target.value));
-
-gmailForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  gmailTemplate = { subject: gmailForm.elements.subject.value, body: gmailForm.elements.body.value };
-  const saved = saveGmailTemplate(window.localStorage, gmailTemplate);
-  gmailTemplate = loadGmailTemplate(window.localStorage);
-  fillGmailForm(gmailTemplate);
-  rows.forEach((row) => { row.sig = ''; });
-  render();
-  showMessage(saved ? 'Email template saved.' : 'Email template applied, but this browser would not save it (storage blocked).');
-});
-
-$('reset-gmail-template').addEventListener('click', () => {
-  if (!confirm('Restore the default email template?')) return;
-  gmailTemplate = { ...DEFAULT_GMAIL_TEMPLATE };
-  const saved = saveGmailTemplate(window.localStorage, gmailTemplate);
-  fillGmailForm(gmailTemplate);
-  rows.forEach((row) => { row.sig = ''; });
-  render();
-  showMessage(saved ? 'Default email template restored.' : 'Default email template restored (not saved: storage blocked).');
-});
-
-fillGmailForm(gmailTemplate);
 
 // ---- Controls ----
 $('demo-toggle').addEventListener('change', (e) => {
@@ -536,10 +496,9 @@ dropZone.addEventListener('drop', (e) => {
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
 
-let openingMailto = false; // some browsers fire beforeunload for mailto: links
 let openingGmail = false; // same for opening a Gmail compose tab
 window.addEventListener('beforeunload', (e) => {
-  if (openingMailto || openingGmail) return;
+  if (openingGmail) return;
   if (queue.loop || queue.items.some((i) => i.status === 'done' && !i.sent)) {
     e.preventDefault();
     e.returnValue = '';

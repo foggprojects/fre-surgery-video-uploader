@@ -1,7 +1,7 @@
 // Non-PHI settings persisted in localStorage. OAuth tokens are never stored.
 import { DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT, DEFAULT_SMS_TEMPLATE } from './templates.js';
 
-export const STORAGE_KEY = 'fre-uploader-settings-v1';
+export const STORAGE_KEY = 'fre-uploader-settings-v2';
 export const PRIVACY_OPTIONS = ['unlisted', 'private']; // global default: never public
 
 // Per-video visibility. Every new video starts Unlisted; Public is only ever

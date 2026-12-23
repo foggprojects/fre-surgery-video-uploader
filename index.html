@@ -35,48 +35,25 @@
 
   <main>
     <details id="settings-panel" class="card">
-      <summary>Settings</summary>
+      <summary>Settings &amp; Email Template</summary>
       <form id="settings-form" class="settings">
+        <label>Email subject <span class="muted">(for "Open in Gmail")</span>
+          <input name="emailSubject" type="text" autocomplete="off">
+        </label>
+        <label>Email body <span class="muted">({{LINK}} is replaced with that video's YouTube link)</span>
+          <textarea name="emailBody" rows="10"></textarea>
+        </label>
+        <p id="email-template-warning" class="warning" hidden>The body has no {{LINK}} placeholder, so the YouTube link will not appear in the email.</p>
         <label>Google OAuth Client ID
           <input name="clientId" type="text" autocomplete="off" spellcheck="false" placeholder="1234567890-abc.apps.googleusercontent.com">
-        </label>
-        <label>Survey URL
-          <input name="surveyUrl" type="url" placeholder="https://example.com/surgery-survey">
-        </label>
-        <label>Email subject
-          <input name="emailSubject" type="text">
-        </label>
-        <label>Email body <span class="muted">({{VIDEO_URL}} and {{SURVEY_URL}} are filled in)</span>
-          <textarea name="emailBody" rows="9"></textarea>
-        </label>
-        <label>Text message (SMS) <span class="muted">({{VIDEO_URL}} and {{SURVEY_URL}} are filled in)</span>
-          <textarea name="smsTemplate" rows="3"></textarea>
         </label>
         <label>Default video description <span class="muted">(optional)</span>
           <textarea name="defaultDescription" rows="2"></textarea>
         </label>
-        <p class="muted">Every video starts as <strong>Unlisted</strong>. To make one Public, change its Visibility in the list before uploading.</p>
+        <p class="muted">Saved in this browser only. Every video starts as <strong>Unlisted</strong>; change Visibility per row before uploading if needed. "Open in Gmail" opens a pre-filled draft — nothing is sent until you click Send in Gmail.</p>
         <div class="row">
           <button type="submit">Save settings</button>
           <button type="button" id="reset-settings" class="secondary">Restore defaults</button>
-        </div>
-      </form>
-    </details>
-
-    <details id="gmail-template-panel" class="card">
-      <summary>Email Template (for "Open in Gmail")</summary>
-      <form id="gmail-template-form" class="settings">
-        <label>Subject
-          <input name="subject" type="text" autocomplete="off">
-        </label>
-        <label>Body <span class="muted">({{LINK}} is replaced with that video's YouTube link)</span>
-          <textarea name="body" rows="8"></textarea>
-        </label>
-        <p class="muted">Saved in this browser only. "Open in Gmail" opens a pre-filled draft in a new tab; nothing is sent until you press Send in Gmail.</p>
-        <p id="gmail-template-warning" class="warning" hidden>The body has no {{LINK}} placeholder, so the YouTube link will not appear in the email.</p>
-        <div class="row">
-          <button type="submit">Save template</button>
-          <button type="button" id="reset-gmail-template" class="secondary">Restore default template</button>
         </div>
       </form>
     </details>
@@ -102,7 +79,6 @@
         <span id="overall-text">Uploaded 0 / 0</span>
         <progress id="overall-bar" max="1" value="0"></progress>
       </div>
-      <p id="survey-warning" class="warning" hidden>Survey URL is not set yet — add it in Settings so it appears in emails and texts.</p>
 
       <div class="table-wrap">
       <table class="videos">
