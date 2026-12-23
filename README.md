@@ -9,13 +9,13 @@ Static, zero-install browser tool for uploading surgery MP4 videos directly to Y
 ## One-time setup (Google OAuth Client ID)
 
 1. Sign into [Google Cloud Console](https://console.cloud.google.com/) with the Google account that owns the YouTube channel, create a project, and enable **YouTube Data API v3** and **Gmail API**.
-2. Under **Google Auth Platform → Data Access**, add the scopes `https://www.googleapis.com/auth/youtube.upload`, `https://www.googleapis.com/auth/gmail.send` and (optional, to show which account is signed in) `https://www.googleapis.com/auth/userinfo.email`. Under **Audience**, add the channel's Google account under **Test users** (if in Testing mode).
+2. Under **Google Auth Platform → Data Access**, add the scopes `https://www.googleapis.com/auth/youtube.upload`, `https://www.googleapis.com/auth/gmail.send`, (optional, to show the chosen channel's name and photo) `https://www.googleapis.com/auth/youtube.readonly`, and (optional, to show the Gmail account) `https://www.googleapis.com/auth/userinfo.email` and `https://www.googleapis.com/auth/userinfo.profile`. Under **Audience**, add the channel's Google account under **Test users** (if in Testing mode).
 3. Under **APIs & Services → Credentials → Create Credentials → OAuth client ID → Web application**, add the hosted page origin (for example `https://foggprojects.github.io`) under **Authorized JavaScript origins**.
 4. The **Client ID** is pre-filled in **Settings & Email Template**. Paste a different one there and click **Save settings** only if it changes.
 
 ## Usage
 
-1. Click **Sign in with Google** (or enable **Demo mode** to test without uploading or sending). The top bar shows which account is signed in.
+1. Click **Connect YouTube** and, when Google asks which channel to use, pick **Fogg Cataract Surgery** (@foggcataractsurgery). Click **Connect Gmail** for sending (defaults to stevenfoggmd@gmail.com). The top bar shows the connected channel and Gmail account. Use **Switch** on the YouTube pill to pick a different channel. (Or enable **Demo mode** to test without uploading or sending.)
 2. Drag and drop or select MP4 files, then click **Start upload**.
 3. Before uploading, set any video's **Visibility** to Public if it should be public.
 4. Check the subject and body in **Settings & Email Template** (use {{LINK}} where the video link goes). As videos finish, type each patient's email. Click **Send** on one row, or **Email Everyone** to send every finished row that has a valid email. You confirm the list (and the sending account) before anything is sent. Sent rows show **Sent ✓** and are never sent twice. **Download CSV** saves the list of links.

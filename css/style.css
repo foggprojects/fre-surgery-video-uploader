@@ -112,10 +112,10 @@ tr.sent td { background: #eef7ef; }
   transition: background-color 0.15s, box-shadow 0.15s;
 }
 .google-signin-btn:hover { background: #f7f8f8; box-shadow: 0 1px 3px rgba(60, 64, 67, 0.22); }
-.google-g { flex-shrink: 0; display: block; }
+.google-g, .yt-icon { flex-shrink: 0; display: block; }
 
 .account-pill {
-  display: inline-flex; align-items: center; gap: 10px;
+  display: inline-flex; align-items: center; gap: 10px; min-height: 42px; box-sizing: border-box;
   padding: 4px 10px 4px 6px; border-radius: 999px;
   background: #f8f9fa; border: 1px solid #dadce0;
 }
@@ -134,8 +134,15 @@ tr.sent td { background: #eef7ef; }
   background: #1e8e3e; border: 2px solid #f8f9fa;
 }
 .account-meta { display: flex; flex-direction: column; line-height: 1.2; }
-.account-name { font-size: 0.88rem; color: var(--text); }
-.account-email { font-size: 0.78rem; color: var(--muted); }
+.account-name { font-size: 0.88rem; color: var(--text); white-space: nowrap; }
+.account-email { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.account-email:empty { display: none; }
+.account-initials.yt-initials { background: #ff0000; font-size: 0.72rem; letter-spacing: 0.02em; }
+.pill-actions { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 560px) {
+  .topbar-right { width: 100%; }
+  .account-pill { flex-wrap: wrap; border-radius: 16px; }
+}
 .sign-out-btn {
   padding: 4px 10px; font-size: 0.8rem; border-radius: 999px;
   background: #fff; color: #5f6368; border: 1px solid #dadce0; font-weight: 600;

@@ -11,11 +11,16 @@ import { gmailMessage, isValidEmail, sendGmailMessage } from './gmail.js';
 import { createDemoFiles, createMockYouTubeFetch } from './mock-fetch.js';
 
 const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
+const YOUTUBE_READ_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly'; // optional: shows the channel name & photo
+// YouTube-only scopes: Google only shows the Brand Account channel picker (e.g. "Fogg Cataract Surgery")
+// when the token request asks for YouTube scopes alone, with no Gmail/profile scopes and no login hint.
+const YOUTUBE_SCOPES = [YOUTUBE_SCOPE, YOUTUBE_READ_SCOPE].join(' ');
 const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
-const EMAIL_SCOPE = 'https://www.googleapis.com/auth/userinfo.email'; // optional: shows which account is signed in
-const PROFILE_SCOPE = 'https://www.googleapis.com/auth/userinfo.profile'; // optional: shows Google name & profile photo
-const SCOPES = [YOUTUBE_SCOPE, GMAIL_SEND_SCOPE, EMAIL_SCOPE, PROFILE_SCOPE].join(' ');
+const EMAIL_SCOPE = 'https://www.googleapis.com/auth/userinfo.email'; // shows which Gmail account sends
+const PROFILE_SCOPE = 'https://www.googleapis.com/auth/userinfo.profile'; // shows Google name & profile photo
+const GMAIL_SCOPES = [GMAIL_SEND_SCOPE, EMAIL_SCOPE, PROFILE_SCOPE].join(' ');
 const USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
+const CHANNELS_URL = 'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true';
 const SEND_PAUSE_MS = 300; // between real sends, to stay well under Gmail rate limits
 const DEMO_SEND_MS = 250;
 const $ = (id) => document.getElementById(id);
@@ -23,156 +28,246 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let settings = loadSettings(window.localStorage);
 
-// ---- Google sign-in (1-hour token kept in sessionStorage so reloads stay signed in) ----
-const SESSION_TOKEN_KEY = 'fre-uploader-auth-v1';
+// ---- Google connections (two separate 1-hour tokens, each kept in sessionStorage so reloads stay connected) ----
+// YouTube: uploads, tied to whichever channel was picked (personal or Brand Account).
+// Gmail: sending patient emails from the connected Gmail account.
+const OLD_SESSION_TOKEN_KEY = 'fre-uploader-auth-v1'; // earlier single sign-in (YouTube + Gmail together)
+const YT_SESSION_KEY = 'fre-uploader-yt-auth-v1';
+const GMAIL_SESSION_KEY = 'fre-uploader-gmail-auth-v1';
 const DEFAULT_LOGIN_HINT = 'stevenfoggmd@gmail.com';
-let accessToken = null;
-let tokenExpiresAt = 0;
-let tokenClient = null;
-let tokenClientId = '';
-let startAfterSignIn = false;
-let signedInEmail = ''; // from Google userinfo
-let signedInName = '';
-let signedInPicture = '';
-let signInSeq = 0;
-let afterSignIn = null; // e.g. resume "Email Everyone" after signing in
+const AVATAR_URL_RE = /^https:\/\/([a-z0-9-]+\.)*(googleusercontent|ggpht)\.com\//i;
 
-function saveSessionToken() {
+const yt = { token: null, expiresAt: 0, clientId: '', title: '', handle: '', picture: '', seq: 0 };
+const gm = { token: null, expiresAt: 0, clientId: '', email: '', name: '', picture: '', seq: 0 };
+let ytClient = null;
+let ytClientId = '';
+let gmClient = null;
+let gmClientId = '';
+let startAfterSignIn = false; // resume upload after connecting YouTube
+let afterGmailSignIn = null; // e.g. resume "Email Everyone" after connecting Gmail
+
+function saveConn(key, conn, meta) {
   try {
-    if (!accessToken) {
-      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    if (!conn.token) {
+      window.sessionStorage.removeItem(key);
       return;
     }
-    window.sessionStorage.setItem(
-      SESSION_TOKEN_KEY,
-      JSON.stringify({ accessToken, tokenExpiresAt, signedInEmail, signedInName, signedInPicture, clientId: settings.clientId }),
-    );
+    window.sessionStorage.setItem(key, JSON.stringify({ token: conn.token, expiresAt: conn.expiresAt, clientId: conn.clientId, ...meta }));
   } catch {
     /* sessionStorage blocked; fall back to memory only */
   }
 }
+const saveYt = () => saveConn(YT_SESSION_KEY, yt, { title: yt.title, handle: yt.handle, picture: yt.picture });
+const saveGm = () => saveConn(GMAIL_SESSION_KEY, gm, { email: gm.email, name: gm.name, picture: gm.picture });
 
-function restoreSessionToken() {
+function loadConn(key) {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_TOKEN_KEY);
-    if (!raw) return;
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
     const saved = JSON.parse(raw);
     if (
-      saved &&
-      typeof saved.accessToken === 'string' &&
+      saved && typeof saved === 'object' &&
+      typeof saved.token === 'string' &&
       saved.clientId === settings.clientId &&
-      Number(saved.tokenExpiresAt) > Date.now() + 60_000
-    ) {
-      accessToken = saved.accessToken;
-      tokenExpiresAt = Number(saved.tokenExpiresAt);
-      signedInEmail = typeof saved.signedInEmail === 'string' ? saved.signedInEmail : '';
-      signedInName = typeof saved.signedInName === 'string' ? saved.signedInName : '';
-      signedInPicture = typeof saved.signedInPicture === 'string' ? saved.signedInPicture : '';
-    } else {
-      window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
-    }
+      Number(saved.expiresAt) > Date.now() + 60_000
+    ) return saved;
+    window.sessionStorage.removeItem(key);
   } catch {
     /* ignore corrupt or blocked sessionStorage */
   }
-}
-
-restoreSessionToken();
-
-function clearToken() {
-  accessToken = null;
-  tokenExpiresAt = 0;
-  signedInEmail = '';
-  signedInName = '';
-  signedInPicture = '';
-  signInSeq += 1;
-  saveSessionToken();
-}
-
-function getToken() {
-  if (accessToken && Date.now() < tokenExpiresAt - 60_000) return accessToken;
-  if (accessToken) clearToken();
   return null;
 }
+const str = (v) => (typeof v === 'string' ? v : '');
+const pic = (v) => (typeof v === 'string' && AVATAR_URL_RE.test(v) ? v : '');
 
-/** Look up the signed-in account's email. Optional: sign-in still works if this fails. */
-async function loadSignedInEmail(token, seq) {
+function restoreSessions() {
+  try { window.sessionStorage.removeItem(OLD_SESSION_TOKEN_KEY); } catch { /* ignore */ }
+  const y = loadConn(YT_SESSION_KEY);
+  if (y) Object.assign(yt, { token: y.token, expiresAt: Number(y.expiresAt), clientId: y.clientId, title: str(y.title), handle: str(y.handle), picture: pic(y.picture) });
+  const g = loadConn(GMAIL_SESSION_KEY);
+  if (g) Object.assign(gm, { token: g.token, expiresAt: Number(g.expiresAt), clientId: g.clientId, email: str(g.email), name: str(g.name), picture: pic(g.picture) });
+}
+restoreSessions();
+
+function clearYt() {
+  Object.assign(yt, { token: null, expiresAt: 0, title: '', handle: '', picture: '' });
+  yt.seq += 1;
+  saveYt();
+}
+
+function clearGm() {
+  Object.assign(gm, { token: null, expiresAt: 0, email: '', name: '', picture: '' });
+  gm.seq += 1;
+  saveGm();
+}
+
+function validToken(conn, clear) {
+  if (conn.token && conn.clientId !== settings.clientId) clear();
+  if (conn.token && Date.now() < conn.expiresAt - 60_000) return conn.token;
+  if (conn.token) clear();
+  return null;
+}
+/** YouTube access token for uploads (null if not connected or expired). */
+function getToken() { return validToken(yt, clearYt); }
+/** Gmail access token for sending (null if not connected or expired). */
+function getGmailToken() { return validToken(gm, clearGm); }
+
+function gisApi() {
+  return (window.google && window.google.accounts && window.google.accounts.oauth2) || null;
+}
+
+function checkClientReady() {
+  if (!settings.clientId) {
+    showMessage('Add your Google OAuth Client ID in Settings first (or turn on Demo mode).');
+    $('settings-panel').open = true;
+    return null;
+  }
+  const gis = gisApi();
+  if (!gis) {
+    showMessage('Google sign-in did not load. Check the internet connection, or ask IT to allow accounts.google.com.');
+    return null;
+  }
+  return gis;
+}
+
+/** Look up the chosen YouTube channel's name, handle and photo. Optional: uploads work if this fails. */
+async function loadChannelInfo(token, seq) {
+  try {
+    const res = await window.fetch(CHANNELS_URL, { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) return;
+    const data = await res.json();
+    const snip = data && Array.isArray(data.items) && data.items[0] && data.items[0].snippet;
+    if (!snip || seq !== yt.seq || yt.token !== token) return;
+    yt.title = str(snip.title);
+    yt.handle = str(snip.customUrl);
+    const th = snip.thumbnails || {};
+    yt.picture = pic(th.default && th.default.url) || pic(th.medium && th.medium.url) || pic(th.high && th.high.url);
+    saveYt();
+    render();
+  } catch {
+    /* channel info unavailable; pill shows "YouTube connected" */
+  }
+}
+
+/** Look up the connected Gmail account. Optional: sending still works if this fails. */
+async function loadGmailProfile(token, seq) {
   try {
     const res = await window.fetch(USERINFO_URL, { headers: { Authorization: 'Bearer ' + token } });
     if (!res.ok) return;
     const data = await res.json();
-    if (seq === signInSeq && accessToken === token && data && typeof data === 'object') {
-      if (typeof data.email === 'string') signedInEmail = data.email;
-      if (typeof data.name === 'string') signedInName = data.name;
-      if (typeof data.picture === 'string' && /^https:\/\/[^/]+\.googleusercontent\.com\//.test(data.picture)) {
-        signedInPicture = data.picture;
-      }
-      saveSessionToken();
+    if (seq === gm.seq && gm.token === token && data && typeof data === 'object') {
+      gm.email = str(data.email);
+      gm.name = str(data.name);
+      gm.picture = typeof data.picture === 'string' && /^https:\/\/[^/]+\.googleusercontent\.com\//.test(data.picture) ? data.picture : '';
+      saveGm();
       render();
     }
   } catch {
-    /* not signed-in-email info available; keep "Signed in" */
+    /* profile info unavailable; pill shows "Gmail connected" */
   }
 }
 
-function requestSignIn() {
-  if (!settings.clientId) {
-    showMessage('Add your Google OAuth Client ID in Settings first (or turn on Demo mode).');
-    $('settings-panel').open = true;
-    return;
-  }
-  const gis = window.google && window.google.accounts && window.google.accounts.oauth2;
+function requestYouTubeSignIn() {
+  const gis = checkClientReady();
   if (!gis) {
-    showMessage('Google sign-in did not load. Check the internet connection, or ask IT to allow accounts.google.com.');
+    startAfterSignIn = false;
     return;
   }
-  if (!tokenClient || tokenClientId !== settings.clientId) {
-    tokenClientId = settings.clientId;
-    tokenClient = gis.initTokenClient({
+  if (!ytClient || ytClientId !== settings.clientId) {
+    ytClientId = settings.clientId;
+    ytClient = gis.initTokenClient({
       client_id: settings.clientId,
-      scope: SCOPES,
-      callback: onToken,
+      scope: YOUTUBE_SCOPES,
+      // Don't fold in earlier Gmail/profile grants: extra non-YouTube scopes hide the channel picker.
+      include_granted_scopes: false,
+      callback: onYouTubeToken,
       error_callback: () => {
         startAfterSignIn = false;
-        afterSignIn = null;
-        showMessage('Google sign-in was closed or blocked. Allow pop-ups for this page and try again.');
+        showMessage('YouTube connection was closed or blocked. Allow pop-ups for this page and try again.');
       },
     });
   }
-  tokenClient.requestAccessToken({ prompt: '', hint: signedInEmail || DEFAULT_LOGIN_HINT });
+  // select_account (and no hint) so Google shows the account chooser and then the channel picker.
+  ytClient.requestAccessToken({ prompt: 'select_account', include_granted_scopes: false });
 }
 
-async function onToken(response) {
-  const gis = window.google.accounts.oauth2;
+function requestGmailSignIn() {
+  const gis = checkClientReady();
+  if (!gis) {
+    afterGmailSignIn = null;
+    return;
+  }
+  if (!gmClient || gmClientId !== settings.clientId) {
+    gmClientId = settings.clientId;
+    gmClient = gis.initTokenClient({
+      client_id: settings.clientId,
+      scope: GMAIL_SCOPES,
+      include_granted_scopes: false,
+      callback: onGmailToken,
+      error_callback: () => {
+        afterGmailSignIn = null;
+        showMessage('Gmail connection was closed or blocked. Allow pop-ups for this page and try again.');
+      },
+    });
+  }
+  gmClient.requestAccessToken({ prompt: '', hint: gm.email || DEFAULT_LOGIN_HINT });
+}
+
+async function onYouTubeToken(response) {
+  const gis = gisApi();
   if (response.error || !response.access_token) {
     startAfterSignIn = false;
-    afterSignIn = null;
-    showMessage('Google sign-in failed. Please try again.');
+    showMessage('YouTube connection failed. Please try again.');
     return;
   }
-  // Only YouTube upload and Gmail send are required; the email scope is optional.
-  const missing = [];
-  if (!gis.hasGrantedAllScopes(response, YOUTUBE_SCOPE)) missing.push('"Manage your YouTube videos"');
-  if (!gis.hasGrantedAllScopes(response, GMAIL_SEND_SCOPE)) missing.push('"Send email on your behalf"');
-  if (missing.length) {
+  if (gis && !gis.hasGrantedAllScopes(response, YOUTUBE_SCOPE)) {
     startAfterSignIn = false;
-    afterSignIn = null;
-    showMessage('Permission not granted for ' + missing.join(' and ') + '. Sign in again and allow both.');
+    showMessage('Permission not granted for "Manage your YouTube videos". Connect YouTube again and allow it.');
     return;
   }
-  clearToken();
-  accessToken = response.access_token;
-  tokenExpiresAt = Date.now() + Number(response.expires_in || 3600) * 1000;
-  saveSessionToken();
-  showMessage('Signed in to Google.');
-  await loadSignedInEmail(accessToken, signInSeq); // so confirmations can name the sending account
-  if (afterSignIn) {
-    const next = afterSignIn;
-    afterSignIn = null;
-    setTimeout(next, 0);
-  }
+  clearYt();
+  Object.assign(yt, {
+    token: response.access_token,
+    expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000,
+    clientId: settings.clientId,
+  });
+  saveYt();
+  await loadChannelInfo(yt.token, yt.seq);
+  showMessage(yt.title
+    ? 'YouTube connected: ' + yt.title + (yt.handle ? ' (' + yt.handle + ')' : '') + '. Check this is the right channel before uploading.'
+    : 'YouTube connected.', 12000);
   if (startAfterSignIn || queue.state === 'auth') {
     startAfterSignIn = false;
     queue.start();
+  }
+  render();
+}
+
+async function onGmailToken(response) {
+  const gis = gisApi();
+  if (response.error || !response.access_token) {
+    afterGmailSignIn = null;
+    showMessage('Gmail connection failed. Please try again.');
+    return;
+  }
+  if (gis && !gis.hasGrantedAllScopes(response, GMAIL_SEND_SCOPE)) {
+    afterGmailSignIn = null;
+    showMessage('Permission not granted for "Send email on your behalf". Connect Gmail again and allow it.');
+    return;
+  }
+  clearGm();
+  Object.assign(gm, {
+    token: response.access_token,
+    expiresAt: Date.now() + Number(response.expires_in || 3600) * 1000,
+    clientId: settings.clientId,
+  });
+  saveGm();
+  showMessage('Gmail connected.');
+  await loadGmailProfile(gm.token, gm.seq); // so confirmations can name the sending account
+  if (afterGmailSignIn) {
+    const next = afterGmailSignIn;
+    afterGmailSignIn = null;
+    setTimeout(next, 0);
   }
   render();
 }
@@ -187,8 +282,8 @@ const queue = new UploadQueue({
       : { demo: false, fetch: (...args) => window.fetch(...args), sleep, getToken, readSlice: (f, s, e) => f.slice(s, e) },
   onChange: (item) => scheduleRender(item),
   onAuthRequired: () => {
-    clearToken();
-    showMessage('Google sign-in expired. Click "Sign in again" — uploads will continue from where they stopped.');
+    clearYt();
+    showMessage('YouTube connection expired. Click "Reconnect YouTube" — uploads will continue from where they stopped.');
   },
 });
 
@@ -210,7 +305,8 @@ function startUpload() {
   }
   if (!settings.demoMode && !getToken()) {
     startAfterSignIn = true;
-    requestSignIn();
+    showMessage('Connect YouTube first and choose the Fogg Cataract Surgery channel. The upload starts once connected.');
+    requestYouTubeSignIn();
     return;
   }
   queue.start();
@@ -251,7 +347,7 @@ function statusText(item) {
     case 'queued': return 'Queued';
     case 'uploading': return `Uploading ${percent(item)}%`;
     case 'paused': return `Paused at ${percent(item)}%`;
-    case 'needs-auth': return `Waiting for sign-in (${percent(item)}%)`;
+    case 'needs-auth': return `Waiting for YouTube (${percent(item)}%)`;
     case 'done': return item.demo ? 'Done ✓ (demo)' : 'Done ✓';
     case 'failed': return `Failed: ${item.error}`;
     default: return item.status;
@@ -472,26 +568,42 @@ function render() {
 
   $('demo-banner').hidden = !settings.demoMode;
   $('auth-banner').hidden = queue.state !== 'auth';
-  const signedIn = Boolean(getToken());
   $('auth-status').hidden = !settings.demoMode;
-  $('sign-in').hidden = settings.demoMode || signedIn;
-  const pill = $('account-pill');
-  pill.hidden = settings.demoMode || !signedIn;
-  if (!pill.hidden) {
-    $('account-name').textContent = signedInName || (signedInEmail ? signedInEmail.split('@')[0] : 'Google Account');
-    $('account-email').textContent = signedInEmail || 'Signed in';
-    const avatar = $('account-avatar');
-    const initials = $('account-initials');
-    if (signedInPicture) {
-      if (avatar.src !== signedInPicture) avatar.src = signedInPicture;
-      avatar.hidden = false;
-      initials.hidden = true;
-    } else {
-      avatar.hidden = true;
-      const srcLabel = signedInName || signedInEmail || 'G';
-      initials.textContent = srcLabel.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'G';
-      initials.hidden = false;
+  const ytOn = Boolean(getToken());
+  const gmOn = Boolean(getGmailToken());
+  $('yt-connect').hidden = settings.demoMode || ytOn;
+  $('yt-pill').hidden = settings.demoMode || !ytOn;
+  $('gmail-connect').hidden = settings.demoMode || gmOn;
+  $('gmail-pill').hidden = settings.demoMode || !gmOn;
+  if (ytOn) {
+    $('yt-name').textContent = yt.title || 'YouTube connected';
+    $('yt-sub').textContent = yt.handle ? (yt.handle.startsWith('@') ? yt.handle : '@' + yt.handle) : 'YouTube';
+    setAvatar('yt-avatar', 'yt-initials', yt.picture, 'YT');
+  }
+  if (gmOn) {
+    $('gmail-name').textContent = gm.name || (gm.email ? gm.email.split('@')[0] : 'Gmail connected');
+    $('gmail-email').textContent = gm.email || 'Gmail';
+    const label = gm.name || gm.email || 'G';
+    setAvatar('gmail-avatar', 'gmail-initials', gm.picture,
+      label.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'G');
+  }
+}
+
+const avatarFailed = new Set();
+function setAvatar(imgId, initialsId, picture, fallbackText) {
+  const avatar = $(imgId);
+  const initials = $(initialsId);
+  if (picture && !avatarFailed.has(picture)) {
+    if (avatar.getAttribute('src') !== picture) {
+      avatar.onerror = () => { avatarFailed.add(picture); render(); };
+      avatar.src = picture;
     }
+    avatar.hidden = false;
+    initials.hidden = true;
+  } else {
+    avatar.hidden = true;
+    initials.textContent = fallbackText;
+    initials.hidden = false;
   }
 }
 
@@ -500,7 +612,7 @@ function queueStateLabel() {
     case 'running': return ' — uploading…';
     case 'pausing': return ' — pausing after this chunk…';
     case 'paused': return ' — paused';
-    case 'auth': return ' — waiting for Google sign-in';
+    case 'auth': return ' — waiting for YouTube connection';
     default: return '';
   }
 }
@@ -586,7 +698,7 @@ function refreshSendControls(item) {
 
 function fromText() {
   if (settings.demoMode) return '';
-  return signedInEmail ? ' from ' + signedInEmail : ' from the signed-in Google account';
+  return gm.email ? ' from ' + gm.email : ' from the connected Gmail account';
 }
 
 function plural(n, word) {
@@ -599,17 +711,17 @@ function listLines(items) {
   return lines.join('\n');
 }
 
-/** Ask for Google sign-in, then run next() once signed in. */
-function signInThen(next) {
-  afterSignIn = next;
-  showMessage('Sign in with Google first. You will be asked to confirm before anything is sent.');
-  requestSignIn();
+/** Ask to connect Gmail, then run next() once connected. */
+function gmailThen(next) {
+  afterGmailSignIn = next;
+  showMessage('Connect Gmail first. You will be asked to confirm before anything is sent.');
+  requestGmailSignIn();
 }
 
 function sendOne(item) {
   if (emailBatchRunning || !canSendRow(item)) return;
-  if (!settings.demoMode && !getToken()) {
-    signInThen(() => sendOne(item));
+  if (!settings.demoMode && !getGmailToken()) {
+    gmailThen(() => sendOne(item));
     return;
   }
   const demoNote = settings.demoMode ? '\n\nDemo mode: nothing will actually be sent.' : '';
@@ -626,8 +738,8 @@ function emailEveryone() {
     showMessage('No emails are ready. Each finished video needs a valid patient email.');
     return;
   }
-  if (!settings.demoMode && !getToken()) {
-    signInThen(emailEveryone);
+  if (!settings.demoMode && !getGmailToken()) {
+    gmailThen(emailEveryone);
     return;
   }
   const skipped = queue.items.filter((i) => i.status === 'done' && !i.sent && !isValidEmail(i.patientEmail)).length;
@@ -663,7 +775,7 @@ async function runSend(items) {
       await sleep(DEMO_SEND_MS);
       result = { ok: true, status: 200 };
     } else {
-      const token = getToken();
+      const token = getGmailToken();
       if (!token) {
         item.sendState = '';
         stoppedForAuth = true;
@@ -686,8 +798,8 @@ async function runSend(items) {
       sentCount += 1;
     } else if (result.status === 401 || result.status === 403) {
       item.sendState = 'failed';
-      item.sendError = result.error || 'Google sign-in expired.';
-      clearToken();
+      item.sendError = result.error || 'Gmail connection expired.';
+      clearGm();
       stoppedForAuth = true;
       render();
       break;
@@ -702,13 +814,13 @@ async function runSend(items) {
   emailBatchRunning = false;
   render();
   if (stoppedForAuth) {
-    showMessage('Sending stopped: Google sign-in expired or email permission is missing. Sign in again, then click "Email Everyone". Emails already sent stay marked Sent ✓ and will not be sent again.', 20000);
+    showMessage('Sending stopped: Gmail connection expired or email permission is missing. Connect Gmail again, then click "Email Everyone". Emails already sent stay marked Sent ✓ and will not be sent again.', 20000);
   } else if (failedCount) {
     showMessage('Sent ' + sentCount + '. ' + plural(failedCount, 'email') + ' failed — see the row for the reason. Use "Retry send" or "Email Everyone" to try again.', 15000);
   } else if (sentCount) {
     showMessage(demo
       ? 'Demo: ' + plural(sentCount, 'email') + ' marked sent. Nothing was actually sent.'
-      : 'Sent ' + plural(sentCount, 'email') + (signedInEmail ? ' from ' + signedInEmail : '') + '.');
+      : 'Sent ' + plural(sentCount, 'email') + (gm.email ? ' from ' + gm.email : '') + '.');
   }
 }
 
@@ -719,13 +831,20 @@ $('demo-toggle').addEventListener('change', (e) => {
   applySettings({ ...settings, demoMode: e.target.checked });
 });
 $('add-demo').addEventListener('click', () => addFiles(createDemoFiles()));
-$('sign-in').addEventListener('click', requestSignIn);
-$('sign-out').addEventListener('click', () => {
-  clearToken();
-  showMessage('Signed out.');
+$('yt-connect').addEventListener('click', () => { startAfterSignIn = false; requestYouTubeSignIn(); });
+$('yt-switch').addEventListener('click', () => { startAfterSignIn = false; requestYouTubeSignIn(); });
+$('yt-sign-out').addEventListener('click', () => {
+  clearYt();
+  showMessage('YouTube disconnected.');
   render();
 });
-$('reauth').addEventListener('click', requestSignIn);
+$('gmail-connect').addEventListener('click', () => { afterGmailSignIn = null; requestGmailSignIn(); });
+$('gmail-sign-out').addEventListener('click', () => {
+  clearGm();
+  showMessage('Gmail disconnected.');
+  render();
+});
+$('reauth').addEventListener('click', () => { startAfterSignIn = false; requestYouTubeSignIn(); });
 $('start').addEventListener('click', startUpload);
 $('pause').addEventListener('click', () => queue.pause());
 $('clear-done').addEventListener('click', () => {
