@@ -13,7 +13,8 @@ import { createDemoFiles, createMockYouTubeFetch } from './mock-fetch.js';
 const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.upload';
 const GMAIL_SEND_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
 const EMAIL_SCOPE = 'https://www.googleapis.com/auth/userinfo.email'; // optional: shows which account is signed in
-const SCOPES = [YOUTUBE_SCOPE, GMAIL_SEND_SCOPE, EMAIL_SCOPE].join(' ');
+const PROFILE_SCOPE = 'https://www.googleapis.com/auth/userinfo.profile'; // optional: shows Google name & profile photo
+const SCOPES = [YOUTUBE_SCOPE, GMAIL_SEND_SCOPE, EMAIL_SCOPE, PROFILE_SCOPE].join(' ');
 const USERINFO_URL = 'https://www.googleapis.com/oauth2/v3/userinfo';
 const SEND_PAUSE_MS = 300; // between real sends, to stay well under Gmail rate limits
 const DEMO_SEND_MS = 250;
@@ -31,6 +32,8 @@ let tokenClient = null;
 let tokenClientId = '';
 let startAfterSignIn = false;
 let signedInEmail = ''; // from Google userinfo
+let signedInName = '';
+let signedInPicture = '';
 let signInSeq = 0;
 let afterSignIn = null; // e.g. resume "Email Everyone" after signing in
 
@@ -42,7 +45,7 @@ function saveSessionToken() {
     }
     window.sessionStorage.setItem(
       SESSION_TOKEN_KEY,
-      JSON.stringify({ accessToken, tokenExpiresAt, signedInEmail, clientId: settings.clientId }),
+      JSON.stringify({ accessToken, tokenExpiresAt, signedInEmail, signedInName, signedInPicture, clientId: settings.clientId }),
     );
   } catch {
     /* sessionStorage blocked; fall back to memory only */
@@ -63,6 +66,8 @@ function restoreSessionToken() {
       accessToken = saved.accessToken;
       tokenExpiresAt = Number(saved.tokenExpiresAt);
       signedInEmail = typeof saved.signedInEmail === 'string' ? saved.signedInEmail : '';
+      signedInName = typeof saved.signedInName === 'string' ? saved.signedInName : '';
+      signedInPicture = typeof saved.signedInPicture === 'string' ? saved.signedInPicture : '';
     } else {
       window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
     }
@@ -77,6 +82,8 @@ function clearToken() {
   accessToken = null;
   tokenExpiresAt = 0;
   signedInEmail = '';
+  signedInName = '';
+  signedInPicture = '';
   signInSeq += 1;
   saveSessionToken();
 }
@@ -93,8 +100,12 @@ async function loadSignedInEmail(token, seq) {
     const res = await window.fetch(USERINFO_URL, { headers: { Authorization: 'Bearer ' + token } });
     if (!res.ok) return;
     const data = await res.json();
-    if (seq === signInSeq && accessToken === token && data && typeof data.email === 'string') {
-      signedInEmail = data.email;
+    if (seq === signInSeq && accessToken === token && data && typeof data === 'object') {
+      if (typeof data.email === 'string') signedInEmail = data.email;
+      if (typeof data.name === 'string') signedInName = data.name;
+      if (typeof data.picture === 'string' && /^https:\/\/[^/]+\.googleusercontent\.com\//.test(data.picture)) {
+        signedInPicture = data.picture;
+      }
       saveSessionToken();
       render();
     }
@@ -444,10 +455,26 @@ function render() {
   $('demo-banner').hidden = !settings.demoMode;
   $('auth-banner').hidden = queue.state !== 'auth';
   const signedIn = Boolean(getToken());
-  $('auth-status').textContent = settings.demoMode
-    ? 'Demo — no Google account used'
-    : signedIn ? (signedInEmail ? `Signed in as ${signedInEmail}` : 'Signed in') : 'Not signed in';
+  $('auth-status').hidden = !settings.demoMode;
   $('sign-in').hidden = settings.demoMode || signedIn;
+  const pill = $('account-pill');
+  pill.hidden = settings.demoMode || !signedIn;
+  if (!pill.hidden) {
+    $('account-name').textContent = signedInName || (signedInEmail ? signedInEmail.split('@')[0] : 'Google Account');
+    $('account-email').textContent = signedInEmail || 'Signed in';
+    const avatar = $('account-avatar');
+    const initials = $('account-initials');
+    if (signedInPicture) {
+      if (avatar.src !== signedInPicture) avatar.src = signedInPicture;
+      avatar.hidden = false;
+      initials.hidden = true;
+    } else {
+      avatar.hidden = true;
+      const srcLabel = signedInName || signedInEmail || 'G';
+      initials.textContent = srcLabel.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'G';
+      initials.hidden = false;
+    }
+  }
 }
 
 function queueStateLabel() {
@@ -675,6 +702,11 @@ $('demo-toggle').addEventListener('change', (e) => {
 });
 $('add-demo').addEventListener('click', () => addFiles(createDemoFiles()));
 $('sign-in').addEventListener('click', requestSignIn);
+$('sign-out').addEventListener('click', () => {
+  clearToken();
+  showMessage('Signed out.');
+  render();
+});
 $('reauth').addEventListener('click', requestSignIn);
 $('start').addEventListener('click', startUpload);
 $('pause').addEventListener('click', () => queue.pause());

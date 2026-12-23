@@ -101,3 +101,48 @@ tr.sent td { background: #eef7ef; }
 .send-error { display: block; margin-top: 4px; font-size: 0.85rem; font-weight: 600; color: var(--bad); }
 .videos .email-input:disabled { background: #eef0f3; color: var(--muted); }
 #email-all { margin-left: auto; font-weight: 600; }
+
+/* Official-style Google sign-in button & account pill */
+.google-signin-btn {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 7px 16px; border-radius: 999px;
+  background: #fff; color: #3c4043; border: 1px solid #dadce0;
+  font-weight: 600; font-size: 0.92rem;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.12);
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+.google-signin-btn:hover { background: #f7f8f8; box-shadow: 0 1px 3px rgba(60, 64, 67, 0.22); }
+.google-g { flex-shrink: 0; display: block; }
+
+.account-pill {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 4px 10px 4px 6px; border-radius: 999px;
+  background: #f8f9fa; border: 1px solid #dadce0;
+}
+.avatar-wrap { position: relative; width: 32px; height: 32px; flex-shrink: 0; }
+.account-avatar {
+  width: 32px; height: 32px; border-radius: 50%; object-fit: cover; display: block;
+}
+.account-initials {
+  width: 32px; height: 32px; border-radius: 50%;
+  background: #1a73e8; color: #fff; font-weight: 700; font-size: 0.85rem;
+  display: flex; align-items: center; justify-content: center;
+}
+.status-dot {
+  position: absolute; right: -1px; bottom: -1px;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #1e8e3e; border: 2px solid #f8f9fa;
+}
+.account-meta { display: flex; flex-direction: column; line-height: 1.2; }
+.account-name { font-size: 0.88rem; color: var(--text); }
+.account-email { font-size: 0.78rem; color: var(--muted); }
+.sign-out-btn {
+  padding: 4px 10px; font-size: 0.8rem; border-radius: 999px;
+  background: #fff; color: #5f6368; border: 1px solid #dadce0; font-weight: 600;
+}
+.sign-out-btn:hover { background: #eef0f3; color: var(--text); }
+.demo-pill {
+  display: inline-flex; align-items: center; padding: 5px 12px; border-radius: 999px;
+  background: #ffd43b; color: #3d2e00; font-size: 0.85rem; font-weight: 700;
+}
+.settings label.demo-setting { display: flex; gap: 8px; align-items: center; font-weight: 600; }
