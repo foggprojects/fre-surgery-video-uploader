@@ -146,3 +146,4 @@ tr.sent td { background: #eef7ef; }
   background: #ffd43b; color: #3d2e00; font-size: 0.85rem; font-weight: 700;
 }
 .settings label.demo-setting { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.settings label.demo-setting input[type="checkbox"] { margin: 0; width: 16px; height: 16px; flex-shrink: 0; }
